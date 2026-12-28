@@ -162,10 +162,18 @@ public final class ClientScenario {
 			return null;
 		});
 		try {
-			waitFor(() -> {
-				aim();
-				return MC.level.getBlockState(pos).isAir();
-			}, 30);
+			// Клиент показывает поломку чуть раньше сервера, поэтому отпускаем кнопку, только когда блока нет у обоих.
+			for (int i = 0; ; i++) {
+				check(i < 300, "block must break within 30 seconds");
+				boolean goneOnClient = onClient(() -> {
+					aim();
+					return MC.level.getBlockState(pos).isAir();
+				});
+				if (goneOnClient && onServer(s -> s.overworld().getBlockState(pos).isAir())) {
+					break;
+				}
+				Thread.sleep(100);
+			}
 		} finally {
 			onClient(() -> {
 				KeyMapping.set(MC.options.keyAttack.getKey(), false);
@@ -356,7 +364,7 @@ public final class ClientScenario {
 	private static void dedicatedServer() throws Exception {
 		String address = "127.0.0.1:25599";
 		// Сервер запускается одновременно с клиентом и до полной готовности отвечает отказом, поэтому пробуем несколько раз.
-		for (int attempt = 0; attempt < 20 && MC.level == null; attempt++) {
+		for (int attempt = 0; attempt < 45 && MC.level == null; attempt++) {
 			Thread.sleep(2000);
 			onClient(() -> {
 				ConnectScreen.startConnecting(new TitleScreen(), MC, ServerAddress.parseString(address), new ServerData("test", address, false), false);
@@ -369,7 +377,7 @@ public final class ClientScenario {
 		long recipes = onClient(() -> (long) MC.level.getRecipeManager().getAllRecipesFor(ModRecipes.CAR_CRAFTING.get()).size());
 		check(!MC.hasSingleplayerServer() && recipes >= 2, "recipes must arrive from the server, got " + recipes);
 		int players = Integer.getInteger("cw.players", 1);
-		waitFor(() -> MC.player.connection.getOnlinePlayers().size() >= players, 90);
+		waitFor(() -> MC.player.connection.getOnlinePlayers().size() >= players, 120);
 		sleepTicks(20);
 		onClient(() -> {
 			target = Vec3.atCenterOf(BlockPos.findClosestMatch(MC.player.blockPosition(), 3, 3, at -> MC.level.getBlockState(at).is(ModBlocks.CAR_WORKBENCH.get())).orElseThrow());
