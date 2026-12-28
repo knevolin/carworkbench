@@ -1,0 +1,25 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    " PPP ",
+    "IRBRI",
+    "IIIII"
+  ],
+  "key": {
+    "P": {
+      "item": "minecraft:piston"
+    },
+    "R": {
+      "tag": "forge:dusts/redstone"
+    },
+    "B": {
+      "item": "minecraft:blast_furnace"
+    },
+    "I": {
+      "tag": "forge:ingots/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:engine"
+  }
+}

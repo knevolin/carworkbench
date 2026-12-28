@@ -1,0 +1,19 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "KKK",
+    "KIK",
+    "KKK"
+  ],
+  "key": {
+    "K": {
+      "item": "minecraft:dried_kelp"
+    },
+    "I": {
+      "tag": "forge:ingots/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:wheel"
+  }
+}

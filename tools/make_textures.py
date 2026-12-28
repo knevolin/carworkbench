@@ -1,0 +1,195 @@
+"""Рисует текстуры мода. Запуск: python tools/make_textures.py"""
+import random
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parent.parent / "src/main/resources/assets/carworkbench/textures"
+STEEL, LIGHT, DARK, EDGE = (128, 134, 142), (170, 176, 184), (88, 93, 101), (58, 62, 69)
+RED, RED_DARK, YELLOW, BLACK = (178, 44, 38), (128, 28, 26), (226, 178, 44), (34, 34, 38)
+
+
+def plate(seed):
+    """Стальной лист с лёгким шумом и рамкой."""
+    rnd = random.Random(seed)
+    img = Image.new("RGBA", (16, 16))
+    for x in range(16):
+        for y in range(16):
+            n = rnd.randint(-6, 6)
+            img.putpixel((x, y), tuple(c + n for c in STEEL) + (255,))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, 15, 15), outline=EDGE)
+    d.line((1, 1, 14, 1), fill=LIGHT)
+    d.line((1, 1, 1, 14), fill=LIGHT)
+    d.line((1, 14, 14, 14), fill=DARK)
+    d.line((14, 1, 14, 14), fill=DARK)
+    return img, d
+
+
+def save(img, name):
+    path = ROOT / f"{name}.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path)
+
+
+def top():
+    img, d = plate(1)
+    # Колесо в центре.
+    d.ellipse((4, 4, 11, 11), fill=BLACK)
+    d.ellipse((6, 6, 9, 9), fill=LIGHT)
+    d.point([(7, 7), (8, 8)], fill=EDGE)
+    for x, y in ((2, 2), (13, 2), (2, 13), (13, 13)):
+        d.point((x, y), fill=EDGE)
+    save(img, "block/car_workbench_top")
+
+
+def side():
+    img, d = plate(2)
+    # Жёлто-чёрная кромка и красный ящик для инструментов.
+    for x in range(1, 15):
+        for y in (2, 3):
+            d.point((x, y), fill=YELLOW if (x + y) // 2 % 2 else BLACK)
+    d.rectangle((3, 6, 12, 12), fill=RED, outline=RED_DARK)
+    d.line((3, 9, 12, 9), fill=RED_DARK)
+    d.line((6, 7, 9, 7), fill=LIGHT)
+    d.line((6, 11, 9, 11), fill=LIGHT)
+    save(img, "block/car_workbench_side")
+
+
+def bottom():
+    img, d = plate(3)
+    d.rectangle((4, 4, 11, 11), outline=DARK)
+    save(img, "block/car_workbench_bottom")
+
+
+def wheel():
+    img = Image.new("RGBA", (16, 16))
+    d = ImageDraw.Draw(img)
+    d.ellipse((1, 1, 14, 14), fill=BLACK)
+    # Блик и протектор на шине.
+    d.arc((2, 2, 13, 13), 190, 260, fill=(74, 74, 80))
+    for x, y in ((7, 1), (8, 14), (1, 8), (14, 7), (3, 3), (12, 12), (12, 3), (3, 12)):
+        d.point((x, y), fill=(58, 58, 64))
+    d.ellipse((4, 4, 11, 11), fill=STEEL, outline=LIGHT)
+    d.line((7, 5, 7, 10), fill=DARK)
+    d.line((8, 5, 8, 10), fill=DARK)
+    d.line((5, 7, 10, 7), fill=DARK)
+    d.line((5, 8, 10, 8), fill=DARK)
+    d.rectangle((7, 7, 8, 8), fill=LIGHT)
+    save(img, "item/wheel")
+
+
+def item(name, draw):
+    img = Image.new("RGBA", (16, 16))
+    draw(ImageDraw.Draw(img))
+    save(img, f"item/{name}")
+
+
+def engine(d):
+    # Три цилиндра, блок, красная крышка и вентилятор.
+    for x in (3, 7, 11):
+        d.rectangle((x, 1, x + 2, 4), fill=LIGHT, outline=DARK)
+    d.rectangle((2, 5, 14, 6), fill=RED, outline=RED_DARK)
+    d.rectangle((2, 7, 14, 12), fill=STEEL, outline=EDGE)
+    d.line((3, 8, 13, 8), fill=LIGHT)
+    d.line((5, 10, 12, 10), fill=DARK)
+    d.rectangle((4, 13, 12, 14), fill=DARK, outline=EDGE)
+    d.rectangle((0, 7, 1, 12), fill=BLACK)
+    d.point((1, 9), fill=YELLOW)
+
+
+def steering_wheel(d):
+    d.ellipse((1, 1, 14, 14), fill=BLACK)
+    d.ellipse((3, 3, 12, 12), fill=(0, 0, 0, 0))
+    d.arc((1, 1, 14, 14), 200, 300, fill=(84, 84, 92))
+    d.rectangle((3, 7, 12, 8), fill=STEEL)
+    d.rectangle((7, 8, 8, 12), fill=STEEL)
+    d.rectangle((6, 6, 9, 9), fill=DARK, outline=EDGE)
+    d.rectangle((7, 7, 8, 8), fill=RED)
+
+
+def seat(d):
+    brown, light, dark = (124, 74, 42), (156, 98, 60), (84, 48, 28)
+    d.rectangle((3, 1, 6, 3), fill=light, outline=dark)
+    d.rectangle((2, 4, 6, 11), fill=brown, outline=dark)
+    d.line((4, 5, 4, 9), fill=light)
+    d.rectangle((4, 9, 13, 12), fill=brown, outline=dark)
+    d.line((6, 10, 12, 10), fill=light)
+    d.rectangle((4, 13, 5, 14), fill=DARK)
+    d.rectangle((11, 13, 12, 14), fill=DARK)
+
+
+def car_body(d):
+    glass = (150, 206, 226)
+    # Кабина с двумя окнами, корпус и пустые колёсные арки: колёса – отдельная деталь.
+    d.polygon([(4, 7), (6, 3), (10, 3), (12, 7)], fill=RED, outline=RED_DARK)
+    d.rectangle((6, 5, 7, 6), fill=glass)
+    d.rectangle((9, 5, 10, 6), fill=glass)
+    d.rectangle((0, 7, 15, 11), fill=RED, outline=RED_DARK)
+    d.line((1, 8, 14, 8), fill=(214, 84, 72))
+    d.point([(0, 9), (0, 8)], fill=YELLOW)
+    d.point([(15, 9), (15, 8)], fill=(255, 120, 90))
+    for x in (2, 10):
+        d.rectangle((x, 10, x + 3, 11), fill=(0, 0, 0, 0))
+        d.line((x, 9, x + 3, 9), fill=BLACK)
+
+
+def car_side(d):
+    # Стальная боковина той же формы, что в рецепте: сквозные окна и колёсные арки.
+    empty = (0, 0, 0, 0)
+    d.polygon([(3, 7), (5, 3), (12, 3), (14, 7)], fill=STEEL, outline=EDGE)
+    d.rectangle((5, 5, 7, 6), fill=empty)
+    d.rectangle((9, 5, 11, 6), fill=empty)
+    d.rectangle((0, 7, 15, 12), fill=STEEL, outline=EDGE)
+    d.line((1, 8, 14, 8), fill=LIGHT)
+    d.line((8, 8, 8, 11), fill=DARK)
+    d.point([(6, 9), (10, 9)], fill=EDGE)
+    for x in (2, 10):
+        d.rectangle((x, 11, x + 3, 12), fill=empty)
+        d.line((x, 10, x + 3, 10), fill=EDGE)
+
+
+def slot(d, x, y, size=18):
+    """Углубление ячейки. x, y – его левый верхний угол."""
+    e = size - 1
+    d.rectangle((x, y, x + e, y + e), fill=(139, 139, 139))
+    d.line((x, y, x + e - 1, y), fill=(55, 55, 55))
+    d.line((x, y, x, y + e - 1), fill=(55, 55, 55))
+    d.line((x + 1, y + e, x + e, y + e), fill=(255, 255, 255))
+    d.line((x + e, y + 1, x + e, y + e), fill=(255, 255, 255))
+
+
+def gui():
+    """Окно верстака. Размеры и координаты те же, что в CarWorkbenchMenu."""
+    w, h = 290, 184
+    img = Image.new("RGBA", (512, 256))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((0, 0, w - 1, h - 1), 3, fill=(198, 198, 198), outline=(0, 0, 0))
+    d.rectangle((2, 1, w - 4, 2), fill=(255, 255, 255))
+    d.rectangle((1, 2, 2, h - 4), fill=(255, 255, 255))
+    d.rectangle((3, h - 3, w - 3, h - 2), fill=(85, 85, 85))
+    d.rectangle((w - 3, 3, w - 2, h - 3), fill=(85, 85, 85))
+    for row in range(4):
+        for column in range(12):
+            slot(d, 7 + column * 18, 17 + row * 18)
+    for row in range(3):
+        for column in range(9):
+            slot(d, 64 + column * 18, 101 + row * 18)
+    for column in range(9):
+        slot(d, 64 + column * 18, 159)
+    slot(d, 256, 40, 26)
+    # Стрелка между сеткой и результатом.
+    d.rectangle((228, 51, 242, 54), fill=(139, 139, 139))
+    for i in range(8):
+        d.line((243 + i, 45 + i, 243 + i, 60 - i), fill=(139, 139, 139))
+    save(img, "gui/car_workbench")
+
+
+if __name__ == "__main__":
+    gui()
+    wheel()
+    for part in (engine, steering_wheel, seat, car_body, car_side):
+        item(part.__name__, part)
+    top()
+    side()
+    bottom()

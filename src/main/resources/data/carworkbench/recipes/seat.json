@@ -1,0 +1,22 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "W  ",
+    "WLL",
+    "I I"
+  ],
+  "key": {
+    "W": {
+      "tag": "minecraft:wool"
+    },
+    "L": {
+      "tag": "forge:leather"
+    },
+    "I": {
+      "tag": "forge:ingots/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:seat"
+  }
+}

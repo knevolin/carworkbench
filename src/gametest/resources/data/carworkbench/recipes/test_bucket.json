@@ -1,0 +1,18 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "W S"
+  ],
+  "key": {
+    "W": {
+      "item": "minecraft:water_bucket"
+    },
+    "S": {
+      "item": "minecraft:stone"
+    }
+  },
+  "result": {
+    "item": "minecraft:clay_ball",
+    "count": 4
+  }
+}

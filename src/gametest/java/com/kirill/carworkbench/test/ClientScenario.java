@@ -1,0 +1,606 @@
+package com.kirill.carworkbench.test;
+
+import java.util.concurrent.Callable;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+
+import com.kirill.carworkbench.CarWorkbenchMod;
+import com.kirill.carworkbench.block.ModBlocks;
+import com.kirill.carworkbench.client.CarWorkbenchScreen;
+import com.kirill.carworkbench.item.ModCreativeTabs;
+import com.kirill.carworkbench.item.ModItems;
+import com.kirill.carworkbench.menu.CarWorkbenchMenu;
+import com.kirill.carworkbench.recipe.ModRecipes;
+import com.mojang.logging.LogUtils;
+
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
+
+import org.slf4j.Logger;
+
+/** Сценарий для настоящего клиента: сам создаёт мир, проверяет мод и закрывает игру. Включается переменной CW_CLIENT_TEST при запуске runClient. */
+@Mod.EventBusSubscriber(modid = CarWorkbenchMod.MOD_ID, value = Dist.CLIENT)
+public final class ClientScenario {
+	private static final Logger LOGGER = LogUtils.getLogger();
+	private static final Minecraft MC = Minecraft.getInstance();
+	private static boolean started;
+	private static Vec3 target;
+
+	private ClientScenario() {
+	}
+
+	@SubscribeEvent
+	public static void onScreen(ScreenEvent.Opening event) {
+		if (System.getProperty("cw.clientTest") != null && !started) {
+			started = true;
+			Thread thread = new Thread(ClientScenario::runSafely, "cw-client-test");
+			thread.setDaemon(true);
+			thread.start();
+		}
+	}
+
+	private static void runSafely() {
+		try {
+			run();
+			LOGGER.info("CW RESULT OK");
+		} catch (Throwable error) {
+			LOGGER.error("CW RESULT FAILED", error);
+		}
+
+		MC.execute(MC::stop);
+	}
+
+	private static void run() throws Exception {
+		waitFor(() -> MC.getOverlay() == null && MC.screen != null, 60);
+		onClient(() -> {
+			MC.options.pauseOnLostFocus = false;
+			return null;
+		});
+		if (System.getProperty("cw.clientTest").equals("server")) {
+			dedicatedServer();
+			return;
+		}
+		String id = "cw-" + System.currentTimeMillis();
+		createWorld(id, true);
+		command("gamerule doMobSpawning false");
+		command("kill @e[type=!player]");
+		command("time set noon");
+		command("tp @s ~ ~ ~ 0 40");
+		sleepTicks(10);
+		BlockPos pos = onClient(() -> ((BlockHitResult) MC.hitResult).getBlockPos().above());
+		target = Vec3.atCenterOf(pos);
+		// Части независимы: их можно запускать одновременно в разных папках игры (CW_RUN_DIR).
+		String part = System.getProperty("cw.clientTest");
+		if (part.equals("1") || part.equals("block")) {
+			block(pos);
+			creativeTab();
+			vanillaCrafting(pos);
+		}
+		if (part.equals("1") || part.equals("window")) {
+			window(pos);
+			wheel(pos);
+			bigPart("car-body.png", ModItems.CAR_BODY.get(), "   IIIIII   " + "  IGGIIGGI  " + "IIIIIIIIIIII" + "I  IIIIII  I");
+			// Раскладка со снимка экрана пользователя, один в один.
+			bigPart("car-side.png", ModItems.CAR_SIDE.get(), "    IIIII   " + "   I  I  I  " + " IIIIIIIIII " + " I  IIII  I ");
+			russian(pos);
+			reopenWorld(id, pos);
+		}
+		leaveWorld();
+	}
+
+	/** Ставит блок правой кнопкой, как игрок, затем добывает его в выживании, удерживая левую. */
+	private static void block(BlockPos pos) throws Exception {
+		command("item replace entity @s weapon.mainhand with carworkbench:car_workbench");
+		sleepTicks(20);
+		// Блока ещё нет: целимся в верх земли под ним.
+		target = Vec3.atBottomCenterOf(pos);
+		press(MC.options.keyUse);
+		target = Vec3.atCenterOf(pos);
+		sleepTicks(20);
+		check(onServer(s -> s.overworld().getBlockState(pos).is(ModBlocks.CAR_WORKBENCH.get())), "right click must place the block");
+		screenshot("block.png");
+
+		command("gamemode survival");
+		check(mine(pos, "iron_pickaxe") == 1, "iron pickaxe must give the block back once");
+		command("setblock " + at(pos) + " carworkbench:car_workbench");
+		check(mine(pos, "air") == 0, "bare hand must give nothing");
+	}
+
+	/** Держит левую кнопку, пока блок не сломается, и возвращает число выпавших верстаков. */
+	private static int mine(BlockPos pos, String tool) throws Exception {
+		command("clear @s");
+		command("item replace entity @s weapon.mainhand with " + tool);
+		sleepTicks(20);
+		long start = System.currentTimeMillis();
+		onClient(() -> {
+			// Игра добывает блок, только когда мышь захвачена окном.
+			ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, MC.mouseHandler, true, "f_91520_");
+			KeyMapping.set(MC.options.keyAttack.getKey(), true);
+			return null;
+		});
+		try {
+			waitFor(() -> {
+				aim();
+				return MC.level.getBlockState(pos).isAir();
+			}, 30);
+		} finally {
+			onClient(() -> {
+				KeyMapping.set(MC.options.keyAttack.getKey(), false);
+				return null;
+			});
+		}
+		LOGGER.info("CW mined with {} in {} ms", tool, System.currentTimeMillis() - start);
+		sleepTicks(20);
+		check(onServer(s -> s.overworld().getBlockState(pos).isAir()), "block must be gone on the server");
+		int onGround = onServer(s -> s.overworld().getEntities(EntityType.ITEM, item -> item.getItem().is(ModItems.CAR_WORKBENCH.get())).size());
+		int picked = onServer(s -> player(s).getInventory().countItem(ModItems.CAR_WORKBENCH.get()));
+		command("kill @e[type=item]");
+		return onGround + picked;
+	}
+
+	/** Крафт верстака кликами на обычном верстаке. */
+	private static void vanillaCrafting(BlockPos pos) throws Exception {
+		command("gamemode survival");
+		command("clear @s");
+		command("setblock " + at(pos) + " crafting_table");
+		command("item replace entity @s hotbar.0 with iron_ingot 8");
+		command("item replace entity @s hotbar.1 with crafting_table");
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CraftingScreen, 5);
+		click(37, 0);
+		for (int slot : new int[] {1, 2, 3, 4, 6, 7, 8, 9}) {
+			click(slot, 1);
+		}
+		click(38, 0);
+		click(5, 0);
+		sleepTicks(10);
+		shiftClick(0);
+		sleepTicks(10);
+		check(onServer(s -> player(s).getInventory().countItem(ModItems.CAR_WORKBENCH.get())) == 1, "vanilla table must craft the workbench");
+		check(onServer(s -> player(s).getInventory().countItem(Items.IRON_INGOT)) == 0, "iron must be spent");
+		closeScreen();
+	}
+
+	/** Окно на самом маленьком экране 320x240 и настоящие клики мышью по координатам. */
+	private static void window(BlockPos pos) throws Exception {
+		command("gamemode survival");
+		onClient(() -> {
+			MC.getWindow().setWindowed(640, 480);
+			MC.options.guiScale().set(2);
+			return null;
+		});
+		// Windows меняет размер окна не сразу.
+		waitFor(() -> {
+			MC.resizeDisplay();
+			return MC.getWindow().getGuiScaledWidth() == 320 && MC.getWindow().getGuiScaledHeight() == 240;
+		}, 10);
+		command("clear @s");
+		command("setblock " + at(pos) + " carworkbench:car_workbench");
+		command("item replace entity @s hotbar.0 with iron_ingot 64");
+		command("item replace entity @s inventory.0 with redstone 5");
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
+		String size = onClient(() -> {
+			CarWorkbenchScreen screen = (CarWorkbenchScreen) MC.screen;
+			LOGGER.info("CW screen {}x{}, window {}x{} at {},{}", screen.width, screen.height, screen.getXSize(), screen.getYSize(), screen.getGuiLeft(), screen.getGuiTop());
+			check(screen.getGuiLeft() >= 0 && screen.getGuiTop() >= 0 && screen.getGuiLeft() + screen.getXSize() <= screen.width
+					&& screen.getGuiTop() + screen.getYSize() <= screen.height, "window must fit the screen");
+			return screen.width + "x" + screen.height;
+		});
+		check(size.equals("320x240"), "expected a 320x240 screen, got " + size);
+
+		int hotbar = CarWorkbenchMenu.INVENTORY_END;
+		click(hotbar, 0);
+		click(CarWorkbenchMenu.GRID_START, 1);
+		click(CarWorkbenchMenu.GRID_START + 11, 1);
+		click(CarWorkbenchMenu.GRID_START + 36, 1);
+		click(CarWorkbenchMenu.GRID_END - 1, 0);
+		shiftClick(CarWorkbenchMenu.GRID_END);
+		sleepTicks(10);
+		String grid = onServer(s -> {
+			AbstractContainerMenu menu = player(s).containerMenu;
+			StringBuilder text = new StringBuilder();
+			for (int slot = CarWorkbenchMenu.GRID_START; slot < CarWorkbenchMenu.GRID_END; slot++) {
+				if (menu.getSlot(slot).hasItem()) {
+					text.append(slot).append('=').append(menu.getSlot(slot).getItem()).append(' ');
+				}
+			}
+			return text.toString().trim();
+		});
+		check(grid.equals("1=1 iron_ingot 2=5 redstone 12=1 iron_ingot 37=1 iron_ingot 48=61 iron_ingot"), "clicks must hit the right cells, got " + grid);
+		screenshot("window.png");
+		closeScreen();
+		sleepTicks(10);
+		check(has(64, 5), "closing must return everything");
+
+		// Блок исчез при открытом окне: окно закрывается, предметы возвращаются.
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
+		int from = onServer(s -> IntStream.range(CarWorkbenchMenu.GRID_END, CarWorkbenchMenu.HOTBAR_END).filter(i -> player(s).containerMenu.getSlot(i).getItem().is(Items.IRON_INGOT)).findFirst().orElseThrow());
+		shiftClick(from);
+		sleepTicks(5);
+		onServer(s -> s.overworld().removeBlock(pos, false));
+		waitFor(() -> MC.screen == null, 5);
+		sleepTicks(10);
+		check(has(64, 5), "losing the block must return everything");
+	}
+
+	/** Колесо в правом нижнем углу кликами мыши, затем Shift-клик по результату. */
+	private static void wheel(BlockPos pos) throws Exception {
+		command("clear @s");
+		command("setblock " + at(pos) + " carworkbench:car_workbench");
+		command("item replace entity @s hotbar.0 with dried_kelp 24");
+		command("item replace entity @s hotbar.1 with iron_ingot 3");
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
+		craftThreeWheels("wheel.png");
+		check(onServer(s -> player(s).getInventory().countItem(ModItems.WHEEL.get())) == 3, "server must have 3 wheels");
+		closeScreen();
+		command("clear @s");
+		command("item replace entity @s hotbar.0 with iron_ingot 64");
+		command("item replace entity @s hotbar.1 with redstone 5");
+		sleepTicks(10);
+	}
+
+	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель. */
+	private static void bigPart(String screenshot, Item part, String pattern) throws Exception {
+		int iron = (int) pattern.chars().filter(symbol -> symbol == 'I').count();
+		command("clear @s");
+		command("item replace entity @s hotbar.0 with iron_ingot 64");
+		command("item replace entity @s hotbar.1 with glass_pane 4");
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
+		int hotbar = CarWorkbenchMenu.INVENTORY_END;
+		for (char symbol : new char[] {'I', 'G'}) {
+			if (pattern.indexOf(symbol) < 0) {
+				continue;
+			}
+			int from = symbol == 'I' ? hotbar : hotbar + 1;
+			click(from, 0);
+			for (int cell = 0; cell < pattern.length(); cell++) {
+				if (pattern.charAt(cell) == symbol) {
+					click(CarWorkbenchMenu.GRID_START + cell, 1);
+				}
+			}
+			if (symbol == 'I') {
+				click(from, 0);
+			}
+		}
+		waitFor(() -> MC.player.containerMenu.getSlot(0).getItem().is(part), 5);
+		screenshot(screenshot);
+		shiftClick(CarWorkbenchMenu.RESULT_SLOT);
+		sleepTicks(10);
+		closeScreen();
+		check(onServer(s -> player(s).getInventory().countItem(part)) == 1 && has(64 - iron, 0), part + " must cost " + iron + " iron");
+		command("clear @s");
+		command("item replace entity @s hotbar.0 with iron_ingot 64");
+		command("item replace entity @s hotbar.1 with redstone 5");
+		sleepTicks(10);
+	}
+
+	/** 24 ламинарии и 3 железа лежат в первых ячейках хотбара. Состояние проверяется глазами клиента. */
+	private static void craftThreeWheels(String screenshot) throws Exception {
+		int hotbar = CarWorkbenchMenu.INVENTORY_END;
+		int corner = CarWorkbenchMenu.GRID_START + 9 + 12;
+		click(hotbar, 0);
+		for (int i = 0; i < 3; i++) {
+			for (int cell = 0; cell < 9; cell++) {
+				if (cell != 4) {
+					click(corner + cell % 3 + cell / 3 * 12, 1);
+				}
+			}
+		}
+		click(hotbar + 1, 0);
+		click(corner + 13, 0);
+		waitFor(() -> MC.player.containerMenu.getSlot(0).getItem().is(ModItems.WHEEL.get()), 5);
+		screenshot(screenshot);
+		click(CarWorkbenchMenu.RESULT_SLOT, 0);
+		click(hotbar, 0);
+		sleepTicks(10);
+		String after = onClient(() -> MC.player.containerMenu.getSlot(corner).getItem() + ", " + MC.player.containerMenu.getSlot(0).getItem() + ", " + MC.player.containerMenu.getSlot(hotbar).getItem());
+		check(after.equals("2 dried_kelp, 1 wheel, 1 wheel"), "one wheel must be taken, got " + after);
+		shiftClick(CarWorkbenchMenu.RESULT_SLOT);
+		sleepTicks(20);
+		boolean empty = onClient(() -> IntStream.range(0, CarWorkbenchMenu.GRID_END).noneMatch(slot -> MC.player.containerMenu.getSlot(slot).hasItem()));
+		check(empty && onClient(() -> MC.player.getInventory().countItem(ModItems.WHEEL.get())) == 3, "client must see 3 wheels and an empty grid");
+	}
+
+	/** Вход на настоящий выделенный сервер. Блок и предметы готовит ServerSmokeTest. */
+	private static void dedicatedServer() throws Exception {
+		String address = "127.0.0.1:25599";
+		// Сервер запускается одновременно с клиентом и до полной готовности отвечает отказом, поэтому пробуем несколько раз.
+		for (int attempt = 0; attempt < 20 && MC.level == null; attempt++) {
+			Thread.sleep(2000);
+			onClient(() -> {
+				ConnectScreen.startConnecting(new TitleScreen(), MC, ServerAddress.parseString(address), new ServerData("test", address, false), false);
+				return null;
+			});
+			waitFor(() -> MC.level != null || MC.screen instanceof DisconnectedScreen, 40);
+		}
+		check(MC.level != null, "server must accept the connection");
+		waitInWorld();
+		long recipes = onClient(() -> (long) MC.level.getRecipeManager().getAllRecipesFor(ModRecipes.CAR_CRAFTING.get()).size());
+		check(!MC.hasSingleplayerServer() && recipes >= 2, "recipes must arrive from the server, got " + recipes);
+		int players = Integer.getInteger("cw.players", 1);
+		waitFor(() -> MC.player.connection.getOnlinePlayers().size() >= players, 90);
+		sleepTicks(20);
+		onClient(() -> {
+			target = Vec3.atCenterOf(BlockPos.findClosestMatch(MC.player.blockPosition(), 3, 3, at -> MC.level.getBlockState(at).is(ModBlocks.CAR_WORKBENCH.get())).orElseThrow());
+			return null;
+		});
+		sleepTicks(10);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 10);
+		sleepTicks(5);
+		craftThreeWheels("server-wheel.png");
+		closeScreen();
+		sleepTicks(10);
+		leaveWorld();
+	}
+
+	private static void russian(BlockPos pos) throws Exception {
+		onClient(() -> {
+			MC.getLanguageManager().setSelected("ru_ru");
+			return MC.reloadResourcePacks();
+		});
+		Thread.sleep(1000);
+		waitFor(() -> MC.getOverlay() == null, 60);
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE)
+				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля"), "russian part names, got " + parts);
+		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
+		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
+		command("setblock " + at(pos) + " carworkbench:car_workbench");
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
+		sleepTicks(5);
+		screenshot("window-ru.png");
+	}
+
+	/** Выход из мира с предметами в открытом окне: после входа они у игрока или лежат рядом. */
+	private static void reopenWorld(String id, BlockPos pos) throws Exception {
+		int from = onServer(s -> IntStream.range(CarWorkbenchMenu.GRID_END, CarWorkbenchMenu.HOTBAR_END).filter(i -> player(s).containerMenu.getSlot(i).getItem().is(Items.IRON_INGOT)).findFirst().orElseThrow());
+		shiftClick(from);
+		sleepTicks(10);
+		check(!has(64, 5), "iron must be in the grid before leaving");
+		LOGGER.info("CW iron before: {}", ironPlaces());
+		leaveWorld();
+		onClient(() -> {
+			MC.getLanguageManager().setSelected("en_us");
+			MC.createWorldOpenFlows().loadLevel(new TitleScreen(), id);
+			return null;
+		});
+		waitInWorld();
+		sleepTicks(40);
+		LOGGER.info("CW iron after: {}", ironPlaces());
+		// Только рядом с игроком: дальше может лежать железо с голема из деревни.
+		int iron = onServer(s -> player(s).getInventory().countItem(Items.IRON_INGOT)
+				+ s.overworld().getEntities(EntityType.ITEM, item -> item.getItem().is(Items.IRON_INGOT) && item.distanceTo(player(s)) < 16).stream().mapToInt(item -> item.getItem().getCount()).sum());
+		check(iron == 64, "leaving the world must keep 64 iron, got " + iron);
+	}
+
+	private static String ironPlaces() {
+		return onServer(s -> "inventory " + player(s).getInventory().countItem(Items.IRON_INGOT) + ", player at " + player(s).blockPosition().toShortString() + ", ground "
+				+ s.overworld().getEntities(EntityType.ITEM, item -> item.getItem().is(Items.IRON_INGOT)).stream()
+						.map(item -> item.getItem().getCount() + " at " + item.blockPosition().toShortString() + " age " + item.getAge()).toList());
+	}
+
+	private static boolean has(int iron, int redstone) {
+		return onServer(s -> player(s).getInventory().countItem(Items.IRON_INGOT) == iron && player(s).getInventory().countItem(Items.REDSTONE) == redstone);
+	}
+
+	private static String at(BlockPos pos) {
+		return pos.getX() + " " + pos.getY() + " " + pos.getZ();
+	}
+
+	/** Клик мышью по центру ячейки: заодно проверяет, что координаты ячеек верны. */
+	private static void click(int slot, int button) throws Exception {
+		onClient(() -> {
+			AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) MC.screen;
+			Slot target = screen.getMenu().getSlot(slot);
+			double x = screen.getGuiLeft() + target.x + 8;
+			double y = screen.getGuiTop() + target.y + 8;
+			screen.mouseClicked(x, y, button);
+			screen.mouseReleased(x, y, button);
+			return null;
+		});
+		// Пауза, чтобы игра не приняла клики за двойной.
+		sleepTicks(6);
+	}
+
+	/** Клавишу Shift окно без фокуса не видит, поэтому отправляем сам Shift-клик. */
+	private static void shiftClick(int slot) throws Exception {
+		onClient(() -> {
+			MC.gameMode.handleInventoryMouseClick(MC.player.containerMenu.containerId, slot, 0, ClickType.QUICK_MOVE, MC.player);
+			return null;
+		});
+	}
+
+	private static void closeScreen() throws Exception {
+		onClient(() -> {
+			MC.screen.onClose();
+			return null;
+		});
+		sleepTicks(5);
+	}
+
+	private static void creativeTab() throws Exception {
+		command("gamemode creative");
+		sleepTicks(20);
+		CreativeModeInventoryScreen screen = onClient(() -> {
+			CreativeModeInventoryScreen created = new CreativeModeInventoryScreen(MC.player, MC.level.enabledFeatures(), false);
+			MC.setScreen(created);
+			return created;
+		});
+		sleepTicks(5);
+		onClient(() -> {
+			ObfuscationReflectionHelper.findMethod(CreativeModeInventoryScreen.class, "m_98560_", CreativeModeTab.class).invoke(screen, ModCreativeTabs.MAIN.get());
+			return null;
+		});
+		sleepTicks(5);
+		int items = onClient(() -> ModCreativeTabs.MAIN.get().getDisplayItems().size());
+		check(items == ForgeRegistries.ITEMS.getKeys().stream().filter(key -> key.getNamespace().equals(CarWorkbenchMod.MOD_ID)).count(), "tab must list every mod item, got " + items);
+		screenshot("tab.png");
+		onClient(() -> {
+			MC.setScreen(null);
+			return null;
+		});
+	}
+
+	/** Настоящая мышь и другие игроки могут сбить взгляд, поэтому целимся прямо перед каждым действием. */
+	private static void aim() {
+		MC.player.lookAt(EntityAnchorArgument.Anchor.EYES, target);
+	}
+
+	private static void press(KeyMapping key) throws Exception {
+		onClient(() -> {
+			aim();
+			KeyMapping.click(key.getKey());
+			return null;
+		});
+	}
+
+	private static void createWorld(String id, boolean flat) throws Exception {
+		MC.execute(() -> MC.createWorldOpenFlows().createFreshLevel(id,
+				new LevelSettings(id, GameType.CREATIVE, false, Difficulty.NORMAL, true, new GameRules(), WorldDataConfiguration.DEFAULT),
+				new WorldOptions(42L, true, false),
+				access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(flat ? WorldPresets.FLAT : WorldPresets.NORMAL).value().createWorldDimensions()));
+		waitInWorld();
+	}
+
+	private static void waitInWorld() throws Exception {
+		waitFor(() -> {
+			// С некоторыми модами игра предупреждает об экспериментальных настройках мира: соглашаемся первой кнопкой.
+			if (MC.level == null && MC.screen instanceof ConfirmScreen confirm) {
+				LOGGER.info("CW confirm screen: {}", confirm.getTitle().getString());
+				confirm.children().stream().filter(Button.class::isInstance).map(Button.class::cast).findFirst().orElseThrow().onPress();
+			}
+			return MC.level != null && MC.player != null && MC.screen == null;
+		}, 60);
+		sleepTicks(60);
+	}
+
+	private static void leaveWorld() throws Exception {
+		onClient(() -> {
+			MC.level.disconnect();
+			MC.clearLevel(new GenericDirtMessageScreen(Component.literal("saving")));
+			MC.setScreen(new TitleScreen());
+			return null;
+		});
+		sleepTicks(20);
+	}
+
+	private static ServerPlayer player(MinecraftServer server) {
+		return server.getPlayerList().getPlayers().get(0);
+	}
+
+	private static void command(String command) throws Exception {
+		onClient(() -> {
+			MC.player.connection.sendCommand(command);
+			return null;
+		});
+	}
+
+	private static void screenshot(String name) throws Exception {
+		onClient(() -> {
+			Screenshot.grab(MC.gameDirectory, name, MC.getMainRenderTarget(), message -> LOGGER.info("CW screenshot {}", message.getString()));
+			return null;
+		});
+		sleepTicks(10);
+	}
+
+	private static void sleepTicks(int ticks) throws InterruptedException {
+		Thread.sleep(ticks * 50L);
+	}
+
+	private interface ServerCall<T> {
+		T apply(MinecraftServer server);
+	}
+
+	private static <T> T onServer(ServerCall<T> call) {
+		MinecraftServer server = MC.getSingleplayerServer();
+		return server.submit(() -> call.apply(server)).join();
+	}
+
+	private static <T> T onClient(Callable<T> call) throws Exception {
+		return MC.submit(() -> {
+			try {
+				return call.call();
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}).join();
+	}
+
+	private static void waitFor(BooleanSupplier condition, int seconds) throws Exception {
+		for (int i = 0; i < seconds * 10; i++) {
+			if (MC.submit(condition::getAsBoolean).join()) {
+				return;
+			}
+
+			Thread.sleep(100);
+		}
+
+		String state = onClient(() -> "screen " + MC.screen + ", overlay " + MC.getOverlay() + ", player " + (MC.player == null ? null : MC.player.position() + " rot " + MC.player.getXRot() + "/" + MC.player.getYRot()
+				+ " using " + MC.player.isUsingItem()) + ", hit " + (MC.hitResult instanceof BlockHitResult hit ? MC.level.getBlockState(hit.getBlockPos()) + " " + hit.getBlockPos() + " " + hit.getType() : MC.hitResult));
+		onClient(() -> {
+			Screenshot.grab(MC.gameDirectory, "timeout.png", MC.getMainRenderTarget(), message -> { });
+			return null;
+		});
+		throw new AssertionError("timeout: " + state);
+	}
+
+	private static void check(boolean condition, String message) {
+		if (!condition) {
+			throw new AssertionError(message);
+		}
+	}
+}

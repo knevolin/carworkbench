@@ -1,0 +1,36 @@
+package com.kirill.carworkbench.item;
+
+import com.kirill.carworkbench.CarWorkbenchMod;
+import com.kirill.carworkbench.block.ModBlocks;
+
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+
+public final class ModItems {
+	static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, CarWorkbenchMod.MOD_ID);
+
+	public static final RegistryObject<Item> CAR_WORKBENCH = ITEMS.register("car_workbench",
+			() -> new BlockItem(ModBlocks.CAR_WORKBENCH.get(), new Item.Properties()));
+
+	public static final RegistryObject<Item> WHEEL = part("wheel");
+	public static final RegistryObject<Item> ENGINE = part("engine");
+	public static final RegistryObject<Item> STEERING_WHEEL = part("steering_wheel");
+	public static final RegistryObject<Item> SEAT = part("seat");
+	public static final RegistryObject<Item> CAR_BODY = part("car_body");
+	public static final RegistryObject<Item> CAR_SIDE = part("car_side");
+
+	private ModItems() {
+	}
+
+	private static RegistryObject<Item> part(String name) {
+		return ITEMS.register(name, () -> new Item(new Item.Properties()));
+	}
+
+	public static void initialize(IEventBus modBus) {
+		ITEMS.register(modBus);
+	}
+}

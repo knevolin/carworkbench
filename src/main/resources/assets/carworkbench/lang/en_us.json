@@ -1,0 +1,10 @@
+{
+  "itemGroup.carworkbench": "Car Workbench",
+  "block.carworkbench.car_workbench": "Car Workbench",
+  "item.carworkbench.wheel": "Wheel",
+  "item.carworkbench.engine": "Engine",
+  "item.carworkbench.steering_wheel": "Steering Wheel",
+  "item.carworkbench.seat": "Car Seat",
+  "item.carworkbench.car_body": "Car Body",
+  "item.carworkbench.car_side": "Car Side"
+}

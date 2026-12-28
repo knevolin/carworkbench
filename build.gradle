@@ -1,0 +1,111 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = "${mod_id}-forge-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+// Тесты лежат отдельно и в готовый .jar не попадают.
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
+
+    runs {
+        configureEach {
+            // Проверки запускаются в отдельной папке, чтобы не трогать миры из run.
+            workingDirectory project.file(System.getenv('CW_RUN_DIR') ?: 'run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            property 'forge.enabledGameTestNamespaces', mod_id
+            if (System.getenv('CW_PLAYERS')) property 'cw.players', System.getenv('CW_PLAYERS')
+
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                    source sourceSets.gametest
+                }
+            }
+        }
+
+        client {
+            if (System.getenv('CW_CLIENT_TEST')) property 'cw.clientTest', System.getenv('CW_CLIENT_TEST')
+            if (System.getenv('CW_USER')) args '--username', System.getenv('CW_USER')
+        }
+
+        server {
+            args '--nogui'
+            if (System.getenv('CW_SERVER_TEST')) property 'cw.serverTest', System.getenv('CW_SERVER_TEST')
+        }
+
+        gameTestServer {
+        }
+    }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    var replaceProperties = [
+            minecraft_version_range: minecraft_version_range,
+            forge_version_range: forge_version_range,
+            loader_version_range: loader_version_range,
+            mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
+            mod_authors: mod_authors, mod_description: mod_description,
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'   : mod_id,
+                'Specification-Vendor'  : mod_authors,
+                'Specification-Version' : '1',
+                'Implementation-Title'  : project.name,
+                'Implementation-Version': project.jar.archiveVersion,
+                'Implementation-Vendor' : mod_authors
+        ])
+    }
+
+    finalizedBy 'reobfJar'
+}
+
+// Готовый мод вместе с тестовым сценарием: только для проверки в настоящем Forge, на раздачу не идёт.
+tasks.register('testJar', Jar) {
+    from sourceSets.main.output, sourceSets.gametest.output
+    archiveClassifier = 'test'
+    destinationDirectory = layout.buildDirectory.dir('test-libs')
+}
+
+reobf {
+    testJar { classpath.from(sourceSets.gametest.compileClasspath) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.configureEach {
+    if (name.startsWith('prepareRun')) dependsOn 'gametestClasses'
+}

@@ -1,0 +1,20 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "   IIIIII   ",
+    "  IGGIIGGI  ",
+    "IIIIIIIIIIII",
+    "I  IIIIII  I"
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    },
+    "G": {
+      "tag": "forge:glass_panes"
+    }
+  },
+  "result": {
+    "item": "carworkbench:car_body"
+  }
+}

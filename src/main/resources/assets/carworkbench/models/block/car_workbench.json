@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "carworkbench:block/car_workbench_top",
+    "side": "carworkbench:block/car_workbench_side",
+    "bottom": "carworkbench:block/car_workbench_bottom"
+  }
+}
