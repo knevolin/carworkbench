@@ -429,8 +429,9 @@ public final class CarWorkbenchGameTest {
 				}
 			}
 		}
+		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 20,
-				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 1, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40)), "every part must fit as designed, got " + positions);
+				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40)), "every part must fit as designed, got " + positions);
 		finish(helper, player);
 	}
 
