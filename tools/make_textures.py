@@ -119,23 +119,8 @@ def seat(d):
     d.rectangle((11, 13, 12, 14), fill=DARK)
 
 
-def car_body(d):
-    glass = (150, 206, 226)
-    # Кабина с двумя окнами, корпус и пустые колёсные арки: колёса – отдельная деталь.
-    d.polygon([(4, 7), (6, 3), (10, 3), (12, 7)], fill=RED, outline=RED_DARK)
-    d.rectangle((6, 5, 7, 6), fill=glass)
-    d.rectangle((9, 5, 10, 6), fill=glass)
-    d.rectangle((0, 7, 15, 11), fill=RED, outline=RED_DARK)
-    d.line((1, 8, 14, 8), fill=(214, 84, 72))
-    d.point([(0, 9), (0, 8)], fill=YELLOW)
-    d.point([(15, 9), (15, 8)], fill=(255, 120, 90))
-    for x in (2, 10):
-        d.rectangle((x, 10, x + 3, 11), fill=(0, 0, 0, 0))
-        d.line((x, 9, x + 3, 9), fill=BLACK)
-
-
-def car_side(d):
-    """Бок Ford Crown Victoria, 32x32: на 16x16 его не узнать. Окна и колёсные арки сквозные, колёса – отдельная деталь."""
+def crown_victoria(d):
+    """Ford Crown Victoria сбоку, 32x32: на 16x16 его не узнать. Одна картинка у кузова и бока. Окна и колёсные арки сквозные, колёса – отдельная деталь."""
     empty = (0, 0, 0, 0)
     body, light, dark, edge = (158, 164, 172), (206, 211, 218), (118, 124, 132), (62, 66, 74)
     chrome, strip = (206, 212, 220), (40, 40, 46)
@@ -224,9 +209,10 @@ def gui():
 if __name__ == "__main__":
     gui()
     wheel()
-    for part in (engine, steering_wheel, seat, car_body):
+    for part in (engine, steering_wheel, seat):
         item(part.__name__, part)
-    item("car_side", car_side, 32)
+    for name in ("car_body", "car_side"):
+        item(name, crown_victoria, 32)
     top()
     side()
     bottom()
