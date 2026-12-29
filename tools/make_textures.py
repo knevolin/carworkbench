@@ -79,8 +79,8 @@ def wheel():
     save(img, "item/wheel")
 
 
-def item(name, draw):
-    img = Image.new("RGBA", (16, 16))
+def item(name, draw, size=16):
+    img = Image.new("RGBA", (size, size))
     draw(ImageDraw.Draw(img))
     save(img, f"item/{name}")
 
@@ -135,18 +135,54 @@ def car_body(d):
 
 
 def car_side(d):
-    # Стальная боковина той же формы, что в рецепте: сквозные окна и колёсные арки.
+    """Бок Ford Crown Victoria, 32x32: на 16x16 его не узнать. Окна и колёсные арки сквозные, колёса – отдельная деталь."""
     empty = (0, 0, 0, 0)
-    d.polygon([(3, 7), (5, 3), (12, 3), (14, 7)], fill=STEEL, outline=EDGE)
-    d.rectangle((5, 5, 7, 6), fill=empty)
-    d.rectangle((9, 5, 11, 6), fill=empty)
-    d.rectangle((0, 7, 15, 12), fill=STEEL, outline=EDGE)
-    d.line((1, 8, 14, 8), fill=LIGHT)
-    d.line((8, 8, 8, 11), fill=DARK)
-    d.point([(6, 9), (10, 9)], fill=EDGE)
-    for x in (2, 10):
-        d.rectangle((x, 11, x + 3, 12), fill=empty)
-        d.line((x, 10, x + 3, 10), fill=EDGE)
+    body, light, dark, edge = (158, 164, 172), (206, 211, 218), (118, 124, 132), (62, 66, 74)
+    chrome, strip = (206, 212, 220), (40, 40, 46)
+
+    def row(y, left, right, color):
+        d.line((left, y, right, y), fill=color)
+
+    # Крыша, наклонные стойки и два окна с хромом; задняя стойка толстая.
+    row(8, 12, 20, edge)
+    row(9, 11, 21, light)
+    d.point([(10, 9), (22, 9)], fill=edge)
+    for i in range(4):
+        y, left, right = 10 + i, 9 - i, 23 + i
+        row(y, left, right, body)
+        d.point([(left, y), (right, y)], fill=edge)
+        row(y, left + 2, 14, empty)
+        row(y, 16, 21, empty)
+        d.point((15, y), fill=edge)
+        d.point((22, y), fill=chrome)
+    row(10, 11, 21, chrome)
+    d.point((15, 10), fill=edge)
+    # Капот, хром под окнами, багажник.
+    row(14, 1, 5, edge)
+    row(14, 6, 22, chrome)
+    row(14, 23, 25, body)
+    row(14, 26, 30, edge)
+    # Корпус с чёрным молдингом, двери и ручки.
+    for y, color in enumerate((light, body, body, strip, body, dark, edge), 15):
+        row(y, 0, 31, color)
+    for x in (10, 15, 21):
+        d.line((x, 15, x, 20), fill=edge)
+    d.point([(13, 16), (14, 16), (19, 16), (20, 16)], fill=chrome)
+    # Фара с поворотником, задний фонарь, бамперы.
+    d.rectangle((0, 15, 2, 16), fill=(255, 240, 190))
+    d.point((3, 16), fill=(255, 160, 50))
+    d.rectangle((29, 15, 31, 17), fill=(200, 34, 30))
+    d.point((29, 16), fill=(255, 130, 110))
+    d.line((0, 17, 0, 20), fill=edge)
+    d.line((31, 18, 31, 20), fill=edge)
+    # Колёсные арки.
+    for x in (4, 22):
+        row(17, x + 1, x + 4, edge)
+        d.point([(x, 18), (x + 5, 18)], fill=edge)
+        row(18, x + 1, x + 4, empty)
+        d.rectangle((x, 19, x + 5, 21), fill=empty)
+        d.line((x - 1, 19, x - 1, 21), fill=edge)
+        d.line((x + 6, 19, x + 6, 21), fill=edge)
 
 
 def slot(d, x, y, size=18):
@@ -188,8 +224,9 @@ def gui():
 if __name__ == "__main__":
     gui()
     wheel()
-    for part in (engine, steering_wheel, seat, car_body, car_side):
+    for part in (engine, steering_wheel, seat, car_body):
         item(part.__name__, part)
+    item("car_side", car_side, 32)
     top()
     side()
     bottom()
