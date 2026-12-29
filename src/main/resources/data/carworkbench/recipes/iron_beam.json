@@ -1,0 +1,14 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "III"
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:iron_beam"
+  }
+}

@@ -171,17 +171,16 @@ public final class CarWorkbenchGameTest {
 					player.getInventory().setItem(slot, samples[random.nextInt(samples.length)].copy());
 				}
 			}
-			Map<Item, Integer> before = contents(player, null);
+			Map<Item, Integer> before = beamsAsIron(contents(player, null));
 			CarWorkbenchMenu menu = open(helper, player);
 
 			for (int click = 0; click < 300; click++) {
 				randomClick(menu, player, random);
-				Map<Item, Integer> now = contents(player, menu);
+				Map<Item, Integer> now = beamsAsIron(contents(player, menu));
 				helper.assertTrue(now.equals(before), "round " + round + " click " + click + ": " + before + " became " + now);
 			}
 			player.closeContainer();
-			Map<Item, Integer> after = contents(player, null);
-			drops(player).forEach(item -> after.merge(item.getItem().getItem(), item.getItem().getCount(), Integer::sum));
+			Map<Item, Integer> after = beamsAsIron(everything(player, null));
 			helper.assertTrue(after.equals(before), "round " + round + " after closing: " + before + " became " + after);
 			drops(player).forEach(ItemEntity::discard);
 		}
@@ -354,14 +353,19 @@ public final class CarWorkbenchGameTest {
 		RandomSource random = RandomSource.create(20261229L);
 		ServerPlayer player = player(helper);
 		int crafted = 0;
+		int beams = 0;
 		for (int round = 0; round < 400; round++) {
 			player.getInventory().clearContent();
 			CarWorkbenchMenu menu = open(helper, player);
 			if (round % 3 == 0) {
 				fill(menu, CarWorkbenchMenu.GRID_END, CarWorkbenchMenu.HOTBAR_END - random.nextInt(3), new ItemStack(Items.DIRT, 64));
 			}
-			if (random.nextBoolean()) {
+			int kind = random.nextInt(3);
+			if (kind == 0) {
 				placeWheel(menu, random.nextInt(10), random.nextInt(2), 1 + random.nextInt(20));
+			} else if (kind == 1) {
+				int first = CarWorkbenchMenu.GRID_START + random.nextInt(4) * 12 + random.nextInt(10);
+				fill(menu, first, first + 3, new ItemStack(Items.IRON_INGOT, 1 + random.nextInt(20)));
 			} else {
 				int cell = CarWorkbenchMenu.GRID_START + random.nextInt(4) * 12 + random.nextInt(10);
 				menu.getSlot(cell).set(new ItemStack(Items.WATER_BUCKET));
@@ -381,11 +385,12 @@ public final class CarWorkbenchGameTest {
 			player.closeContainer();
 			helper.assertTrue(balance(player, null).equals(before), "round " + round + " after closing");
 			Map<Item, Integer> end = everything(player, null);
+			beams += end.getOrDefault(ModItems.IRON_BEAM.get(), 0);
 			crafted += end.getOrDefault(ModItems.WHEEL.get(), 0) + end.getOrDefault(Items.CLAY_BALL, 0);
 			drops(player).forEach(ItemEntity::discard);
 		}
-		LogUtils.getLogger().info("CW random crafting made {} items", crafted);
-		helper.assertTrue(crafted > 200, "the test must really craft, got " + crafted);
+		LogUtils.getLogger().info("CW random crafting made {} items and {} beams", crafted, beams);
+		helper.assertTrue(crafted > 200 && beams > 200, "the test must really craft, got " + crafted + " and " + beams);
 		finish(helper, player);
 	}
 
@@ -425,7 +430,7 @@ public final class CarWorkbenchGameTest {
 			}
 		}
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 20,
-				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 1, ModItems.CAR_SIDE.get(), 3)), "every part must fit as designed, got " + positions);
+				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 1, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40)), "every part must fit as designed, got " + positions);
 		finish(helper, player);
 	}
 
@@ -435,9 +440,18 @@ public final class CarWorkbenchGameTest {
 		return items;
 	}
 
-	/** Изделия в пересчёте на сырьё: колесо = 4 чёрной шерсти + 1 железо, 4 глины = 1 камень. */
+	/** Случайные клики могут сами собрать брус из трёх слитков, поэтому считаем его железом. */
+	private static Map<Item, Integer> beamsAsIron(Map<Item, Integer> items) {
+		Integer beams = items.remove(ModItems.IRON_BEAM.get());
+		if (beams != null) {
+			items.merge(Items.IRON_INGOT, beams * 3, Integer::sum);
+		}
+		return items;
+	}
+
+	/** Изделия в пересчёте на сырьё: колесо = 4 чёрной шерсти + 1 железо, брус = 3 железа, 4 глины = 1 камень. */
 	private static Map<String, Integer> balance(ServerPlayer player, CarWorkbenchMenu menu) {
-		Map<Item, Integer> items = everything(player, menu);
+		Map<Item, Integer> items = beamsAsIron(everything(player, menu));
 		int wheels = items.getOrDefault(ModItems.WHEEL.get(), 0);
 		return Map.of("wool", items.getOrDefault(Items.BLACK_WOOL, 0) + wheels * 4,
 				"iron", items.getOrDefault(Items.IRON_INGOT, 0) + wheels,

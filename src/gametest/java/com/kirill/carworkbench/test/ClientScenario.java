@@ -128,6 +128,7 @@ public final class ClientScenario {
 			bigPart("car-body.png", ModItems.CAR_BODY.get(), "   IIIIII   " + "  IGGIIGGI  " + "IIIIIIIIIIII" + "I  IIIIII  I");
 			// Раскладка со снимка экрана пользователя, один в один.
 			bigPart("car-side.png", ModItems.CAR_SIDE.get(), "    IIIII   " + "   I  I  I  " + " IIIIIIIIII " + " I  IIII  I ");
+			bigPart("iron-beam.png", ModItems.IRON_BEAM.get(), " ".repeat(12) + "    III     ");
 			russian(pos);
 			reopenWorld(id, pos);
 		}
@@ -402,9 +403,9 @@ public final class ClientScenario {
 		});
 		Thread.sleep(1000);
 		waitFor(() -> MC.getOverlay() == null, 60);
-		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE)
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.IRON_BEAM)
 				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
-		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля"), "russian part names, got " + parts);
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Железный брус"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
 		command("setblock " + at(pos) + " carworkbench:car_workbench");

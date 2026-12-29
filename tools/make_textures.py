@@ -170,6 +170,19 @@ def crown_victoria(d):
         d.line((x + 6, 19, x + 6, 21), fill=edge)
 
 
+def iron_beam(d):
+    """Длинный квадратный брус по диагонали, чтобы не путать его со слитком: светлый верх, тёмный бок, торец внизу слева."""
+    white, front, shade, edge = (240, 240, 240), (204, 204, 204), (146, 146, 146), (72, 72, 72)
+    # Сначала контур, затем сам брус: торец 4x4 сдвигается от дальнего конца к ближнему.
+    for i in range(9, -1, -1):
+        d.rectangle((i, 9 - i, i + 5, 14 - i), fill=edge)
+    for i in range(9, -1, -1):
+        d.rectangle((i + 1, 10 - i, i + 4, 13 - i), fill=shade)
+        d.line((i + 1, 10 - i, i + 3, 10 - i), fill=white)
+    d.rectangle((1, 10, 4, 13), fill=front)
+    d.rectangle((2, 11, 3, 12), fill=(176, 176, 176))
+
+
 def slot(d, x, y, size=18):
     """Углубление ячейки. x, y – его левый верхний угол."""
     e = size - 1
@@ -209,7 +222,7 @@ def gui():
 if __name__ == "__main__":
     gui()
     wheel()
-    for part in (engine, steering_wheel, seat):
+    for part in (engine, steering_wheel, seat, iron_beam):
         item(part.__name__, part)
     for name in ("car_body", "car_side"):
         item(name, crown_victoria, 32)
