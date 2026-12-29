@@ -160,24 +160,26 @@ public final class ClientScenario {
 		command("item replace entity @s weapon.mainhand with " + tool);
 		sleepTicks(20);
 		long start = System.currentTimeMillis();
-		onClient(() -> {
-			// Игра добывает блок, только когда мышь захвачена окном.
-			ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, MC.mouseHandler, true, "f_91520_");
-			KeyMapping.set(MC.options.keyAttack.getKey(), true);
-			return null;
-		});
 		try {
 			// Клиент показывает поломку чуть раньше сервера, поэтому отпускаем кнопку, только когда блока нет у обоих.
-			for (int i = 0; ; i++) {
-				check(i < 300, "block must break within 30 seconds");
+			while (true) {
+				if (System.currentTimeMillis() - start > 30_000) {
+					throw new AssertionError("block must break within 30 seconds: " + onClient(() -> "screen " + MC.screen + ", window active " + MC.isWindowActive()
+							+ ", destroying " + MC.gameMode.isDestroying() + ", hit " + (MC.hitResult instanceof BlockHitResult hit ? hit.getBlockPos() + " " + hit.getType() : MC.hitResult)
+							+ ", client " + MC.level.getBlockState(pos)) + ", server " + onServer(s -> s.overworld().getBlockState(pos)));
+				}
 				boolean goneOnClient = onClient(() -> {
+					// Настоящая мышь над окном может повернуть игрока или отпустить кнопку, поэтому держим взгляд и кнопку постоянно.
+					// Игра добывает блок, только когда мышь захвачена окном.
+					ObfuscationReflectionHelper.setPrivateValue(MouseHandler.class, MC.mouseHandler, true, "f_91520_");
+					KeyMapping.set(MC.options.keyAttack.getKey(), true);
 					aim();
 					return MC.level.getBlockState(pos).isAir();
 				});
 				if (goneOnClient && onServer(s -> s.overworld().getBlockState(pos).isAir())) {
 					break;
 				}
-				Thread.sleep(100);
+				Thread.sleep(10);
 			}
 		} finally {
 			onClient(() -> {
