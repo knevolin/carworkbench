@@ -51,6 +51,7 @@ import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
@@ -109,6 +110,8 @@ public final class ClientScenario {
 		command("kill @e[type=!player]");
 		command("time set noon");
 		command("tp @s ~ ~ ~ 0 40");
+		// Отставший сервер выполняет команду не сразу: ждём, пока взгляд действительно упрётся в землю.
+		waitFor(() -> Math.abs(MC.player.getXRot() - 40) < 1 && MC.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK, 15);
 		sleepTicks(10);
 		BlockPos pos = onClient(() -> ((BlockHitResult) MC.hitResult).getBlockPos().above());
 		target = Vec3.atCenterOf(pos);
@@ -134,6 +137,7 @@ public final class ClientScenario {
 	/** Ставит блок правой кнопкой, как игрок, затем добывает его в выживании, удерживая левую. */
 	private static void block(BlockPos pos) throws Exception {
 		command("item replace entity @s weapon.mainhand with carworkbench:car_workbench");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.CAR_WORKBENCH.get()), 15);
 		sleepTicks(20);
 		// Блока ещё нет: целимся в верх земли под ним.
 		target = Vec3.atBottomCenterOf(pos);
