@@ -1,6 +1,7 @@
 package com.kirill.carworkbench;
 
 import com.kirill.carworkbench.block.ModBlocks;
+import com.kirill.carworkbench.entity.ModEntities;
 import com.kirill.carworkbench.item.ModCreativeTabs;
 import com.kirill.carworkbench.item.ModItems;
 import com.kirill.carworkbench.menu.ModMenus;
@@ -21,6 +22,7 @@ public class CarWorkbenchMod {
 		IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
 		ModBlocks.initialize(modBus);
 		ModItems.initialize(modBus);
+		ModEntities.initialize(modBus);
 		ModMenus.initialize(modBus);
 		ModRecipes.initialize(modBus);
 		ModCreativeTabs.initialize(modBus);

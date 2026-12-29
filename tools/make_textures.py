@@ -183,6 +183,46 @@ def iron_beam(d):
     d.rectangle((2, 11, 3, 12), fill=(176, 176, 176))
 
 
+def car_bottom(d):
+    """Дно сверху, 32x32: железная рама той же формы, что в рецепте, с вырезами под колёса."""
+    d.rectangle((1, 8, 30, 23), fill=DARK, outline=EDGE)
+    # Продольные и поперечные балки.
+    for y in (12, 17):
+        d.rectangle((2, y, 29, y + 2), fill=STEEL)
+        d.line((2, y, 29, y), fill=LIGHT)
+    for x in (2, 11, 18, 27):
+        d.rectangle((x, 9, x + 2, 22), fill=STEEL)
+        d.line((x, 9, x, 22), fill=LIGHT)
+    d.point([(3, 10), (28, 10), (3, 21), (28, 21), (12, 10), (19, 10), (12, 21), (19, 21)], fill=EDGE)
+    for x in (5, 21):
+        for top, edge in ((8, 11), (21, 20)):
+            d.rectangle((x, top, x + 5, top + 2), fill=(0, 0, 0, 0))
+            d.line((x - 1, edge, x + 6, edge), fill=EDGE)
+            for side in (x - 1, x + 6):
+                d.line((side, top, side, top + 2), fill=EDGE)
+
+
+def car():
+    """Текстура машины в мире: плитки 16x16, номера те же, что в CarModel."""
+    img = Image.new("RGBA", (64, 64))
+    d = ImageDraw.Draw(img)
+    silver, chrome = (158, 164, 172), (222, 227, 233)
+    plain = [silver, (206, 211, 218), (118, 124, 132), STEEL, DARK, (40, 40, 46), chrome, (255, 244, 204), (200, 34, 30)]
+    for tile, color in [*enumerate(plain), (11, (255, 160, 50))]:
+        x, y = tile % 4 * 16, tile // 4 * 16
+        d.rectangle((x, y, x + 15, y + 15), fill=color)
+    # Фара и фонарь: блик сверху. Решётка со значком и номер.
+    d.line((48, 17, 63, 17), fill=(255, 255, 245))
+    d.line((0, 34, 15, 34), fill=(255, 130, 110))
+    d.rectangle((16, 32, 31, 47), fill=(30, 31, 36), outline=chrome)
+    for x in range(18, 30, 2):
+        d.line((x, 34, x, 45), fill=(96, 100, 108))
+    d.rectangle((22, 37, 25, 42), fill=(36, 78, 170), outline=chrome)
+    d.rectangle((32, 32, 47, 47), fill=(240, 242, 245), outline=(120, 124, 132))
+    d.rectangle((35, 37, 44, 42), fill=(60, 80, 140))
+    save(img, "entity/car")
+
+
 def slot(d, x, y, size=18):
     """Углубление ячейки. x, y – его левый верхний угол."""
     e = size - 1
@@ -226,6 +266,8 @@ if __name__ == "__main__":
         item(part.__name__, part)
     for name in ("car_body", "car_side"):
         item(name, crown_victoria, 32)
+    item("car_bottom", car_bottom, 32)
+    car()
     top()
     side()
     bottom()

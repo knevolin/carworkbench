@@ -1,0 +1,159 @@
+package com.kirill.carworkbench.client;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import org.joml.Vector3f;
+
+/**
+ * Форма машины из простых тел. Единица – один блок, перед смотрит в сторону +Z.
+ * Высоты записаны для машины на колёсах, а без них она лежит на земле: CarRenderer опускает её на GROUND.
+ * Каждое тело красится одной плиткой 16x16 из textures/entity/car.png.
+ */
+final class CarModel {
+	private static final int SILVER = 0, LIGHT = 1, DARK = 2, STEEL = 3, STEEL_DARK = 4, BLACK = 5, CHROME = 6, HEADLIGHT = 7;
+	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11;
+	/** Плиток в ряду текстуры. */
+	private static final int TILES = 4;
+
+	/** Низ рамы. */
+	static final float GROUND = 0.2F;
+
+	static final CarModel BOTTOM = bottom();
+	static final CarModel BODY = body();
+
+	private record Quad(Vector3f[] corners, float[] u, float[] v, Vector3f normal) {
+	}
+
+	private final List<Quad> quads = new ArrayList<>();
+
+	private CarModel() {
+	}
+
+	void render(PoseStack.Pose pose, VertexConsumer buffer, int light) {
+		for (Quad quad : quads) {
+			for (int i = 0; i < 4; i++) {
+				Vector3f corner = quad.corners[i];
+				buffer.vertex(pose.pose(), corner.x, corner.y, corner.z).color(255, 255, 255, 255).uv(quad.u[i], quad.v[i])
+						.overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(), quad.normal.x, quad.normal.y, quad.normal.z).endVertex();
+			}
+		}
+	}
+
+	/** Железная рама той же формы, что в рецепте: с вырезами под четыре колеса. */
+	private static CarModel bottom() {
+		CarModel m = new CarModel();
+		m.box(STEEL_DARK, -0.64F, 0.64F, 0.26F, 0.36F, -1.9F, 1.9F);
+		for (float[] z : new float[][] {{-1.9F, -1.65F}, {-0.85F, 0.85F}, {1.65F, 1.9F}}) {
+			m.sides(STEEL_DARK, 0.64F, 0.86F, 0.26F, 0.36F, z[0], z[1]);
+		}
+		// Балки снизу и сверху.
+		m.sides(STEEL, 0.40F, 0.56F, GROUND, 0.26F, -1.9F, 1.9F);
+		m.sides(STEEL, 0.40F, 0.56F, 0.36F, 0.42F, -1.9F, 1.9F);
+		for (float z : new float[] {-1.86F, -0.6F, 0.44F, 1.7F}) {
+			m.box(STEEL, -0.40F, 0.40F, 0.36F, 0.42F, z, z + 0.16F);
+		}
+		return m;
+	}
+
+	/** Седан по образцу Ford Crown Victoria. Окна пустые, как на картинке предмета. */
+	private static CarModel body() {
+		CarModel m = new CarModel();
+		// Борта с вырезами под колёса.
+		m.sides(SILVER, 0.86F, 0.92F, 0.72F, 0.80F, -1.94F, 1.94F);
+		m.sides(LIGHT, 0.86F, 0.92F, 0.80F, 0.86F, -1.94F, 1.94F);
+		for (float[] z : new float[][] {{-1.94F, -1.65F}, {-0.85F, 0.85F}, {1.65F, 1.94F}}) {
+			m.sides(SILVER, 0.86F, 0.92F, 0.36F, 0.72F, z[0], z[1]);
+			m.sides(DARK, 0.86F, 0.92F, 0.30F, 0.36F, z[0], z[1]);
+			m.sides(BLACK, 0.92F, 0.935F, 0.52F, 0.57F, z[0], z[1]);
+		}
+		// Щели дверей, ручки и зеркала.
+		for (float z : new float[] {-0.83F, -0.18F, 0.70F}) {
+			m.sides(BLACK, 0.92F, 0.925F, 0.36F, 0.86F, z, z + 0.025F);
+		}
+		m.sides(CHROME, 0.92F, 0.945F, 0.74F, 0.775F, -0.74F, -0.62F);
+		m.sides(CHROME, 0.92F, 0.945F, 0.74F, 0.775F, -0.12F, 0);
+		m.sides(SILVER, 0.90F, 1.0F, 0.90F, 1.0F, 0.56F, 0.66F);
+		// Перед и зад.
+		for (int end : new int[] {1, -1}) {
+			m.box(SILVER, -0.86F, 0.86F, 0.36F, 0.86F, end * 1.86F, end * 1.94F);
+			m.box(DARK, -0.93F, 0.93F, 0.32F, 0.47F, end * 1.86F, end * 1.98F);
+			m.decal(PLATE, 0.2F, 0.34F, 0.45F, end * 1.985F);
+		}
+		m.sides(HEADLIGHT, 0.48F, 0.86F, 0.60F, 0.78F, 1.94F, 1.955F);
+		m.sides(AMBER, 0.86F, 0.93F, 0.60F, 0.78F, 1.80F, 1.955F);
+		m.decal(GRILLE, 0.42F, 0.58F, 0.80F, 1.95F);
+		m.sides(TAILLIGHT, 0.46F, 0.93F, 0.58F, 0.78F, -1.955F, -1.80F);
+		// Капот, багажник, перегородки.
+		m.frustum(LIGHT, 0.86F, 0.92F, new float[] {-0.92F, 0.92F, 0.78F, 1.94F}, new float[] {-0.84F, 0.84F, 0.78F, 1.84F});
+		m.frustum(LIGHT, 0.86F, 0.92F, new float[] {-0.92F, 0.92F, -1.94F, -1.12F}, new float[] {-0.84F, 0.84F, -1.86F, -1.12F});
+		m.box(BLACK, -0.86F, 0.86F, 0.44F, 0.91F, 0.66F, 0.80F);
+		m.box(DARK, -0.86F, 0.86F, 0.44F, 0.91F, -1.16F, -1.10F);
+		// Хром под окнами, крыша и стойки: задняя толстая.
+		m.sides(CHROME, 0.86F, 0.935F, 0.86F, 0.885F, -1.12F, 0.78F);
+		m.frustum(LIGHT, 1.42F, 1.5F, new float[] {-0.68F, 0.68F, -0.82F, 0.24F}, new float[] {-0.62F, 0.62F, -0.76F, 0.18F});
+		m.pillar(0.72F, 0.80F, 0.14F, 0.22F);
+		m.pillar(-0.22F, -0.12F, -0.22F, -0.12F);
+		m.pillar(-1.14F, -0.84F, -0.80F, -0.50F);
+		return m;
+	}
+
+	private void pillar(float fromBottom, float toBottom, float fromTop, float toTop) {
+		frustum(SILVER, 0.86F, 1.43F, new float[] {0.84F, 0.90F, fromBottom, toBottom}, new float[] {0.60F, 0.66F, fromTop, toTop});
+		frustum(SILVER, 0.86F, 1.43F, new float[] {-0.90F, -0.84F, fromBottom, toBottom}, new float[] {-0.66F, -0.60F, fromTop, toTop});
+	}
+
+	/** Два одинаковых бруска: слева и справа. */
+	private void sides(int tile, float x0, float x1, float y0, float y1, float z0, float z1) {
+		box(tile, x0, x1, y0, y1, z0, z1);
+		box(tile, -x1, -x0, y0, y1, z0, z1);
+	}
+
+	private void box(int tile, float x0, float x1, float y0, float y1, float z0, float z1) {
+		float[] rect = {x0, x1, Math.min(z0, z1), Math.max(z0, z1)};
+		frustum(tile, y0, y1, rect, rect);
+	}
+
+	/** Тело с разными прямоугольниками снизу и сверху: {x0, x1, z0, z1}. */
+	private void frustum(int tile, float y0, float y1, float[] bottom, float[] top) {
+		Vector3f[] c = new Vector3f[8];
+		for (int i = 0; i < 4; i++) {
+			int x = i == 1 || i == 2 ? 1 : 0;
+			int z = i >= 2 ? 3 : 2;
+			c[i] = new Vector3f(bottom[x], y0, bottom[z]);
+			c[i + 4] = new Vector3f(top[x], y1, top[z]);
+		}
+		Vector3f center = new Vector3f();
+		for (Vector3f corner : c) {
+			center.add(corner.x / 8, corner.y / 8, corner.z / 8);
+		}
+		quad(tile, center, c[0], c[1], c[2], c[3]);
+		quad(tile, center, c[4], c[5], c[6], c[7]);
+		for (int i = 0; i < 4; i++) {
+			int next = (i + 1) % 4;
+			quad(tile, center, c[i], c[next], c[next + 4], c[i + 4]);
+		}
+	}
+
+	/** Плоская картинка спереди (z больше нуля) или сзади. */
+	private void decal(int tile, float halfWidth, float y0, float y1, float z) {
+		float left = z > 0 ? -halfWidth : halfWidth;
+		quad(tile, new Vector3f(0, (y0 + y1) / 2, 0), new Vector3f(left, y0, z), new Vector3f(-left, y0, z), new Vector3f(-left, y1, z), new Vector3f(left, y1, z));
+	}
+
+	private void quad(int tile, Vector3f center, Vector3f... corners) {
+		Vector3f normal = new Vector3f(corners[1]).sub(corners[0]).cross(new Vector3f(corners[2]).sub(corners[0])).normalize();
+		// Нормаль наружу: от неё зависит освещение грани.
+		if (new Vector3f(corners[0]).add(corners[2]).mul(0.5F).sub(center).dot(normal) < 0) {
+			normal.negate();
+		}
+		float u = tile % TILES;
+		float v = tile / TILES;
+		quads.add(new Quad(corners, new float[] {u / TILES, (u + 1) / TILES, (u + 1) / TILES, u / TILES},
+				new float[] {(v + 1) / TILES, (v + 1) / TILES, v / TILES, v / TILES}, normal));
+	}
+}

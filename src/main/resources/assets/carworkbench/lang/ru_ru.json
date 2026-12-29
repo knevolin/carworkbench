@@ -7,5 +7,9 @@
   "item.carworkbench.seat": "Сиденье",
   "item.carworkbench.car_body": "Кузов",
   "item.carworkbench.car_side": "Бок автомобиля",
-  "item.carworkbench.iron_beam": "Железный брус"
+  "item.carworkbench.iron_beam": "Железный брус",
+  "item.carworkbench.car_bottom": "Дно машины",
+  "entity.carworkbench.car": "Машина",
+  "message.carworkbench.no_room_for_bottom": "Не хватает места: нужно 2×4 свободных блока. Отойдите подальше",
+  "message.carworkbench.no_room_for_body": "Не хватает места для кузова над дном"
 }

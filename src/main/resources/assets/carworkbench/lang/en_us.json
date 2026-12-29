@@ -7,5 +7,9 @@
   "item.carworkbench.seat": "Car Seat",
   "item.carworkbench.car_body": "Car Body",
   "item.carworkbench.car_side": "Car Side",
-  "item.carworkbench.iron_beam": "Iron Beam"
+  "item.carworkbench.iron_beam": "Iron Beam",
+  "item.carworkbench.car_bottom": "Car Bottom",
+  "entity.carworkbench.car": "Car",
+  "message.carworkbench.no_room_for_bottom": "Not enough room: the car needs 2x4 free blocks. Step back",
+  "message.carworkbench.no_room_for_body": "Not enough room for the body above the car bottom"
 }

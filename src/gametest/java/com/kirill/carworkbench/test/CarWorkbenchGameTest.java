@@ -13,6 +13,8 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import com.kirill.carworkbench.CarWorkbenchMod;
 import com.kirill.carworkbench.block.ModBlocks;
+import com.kirill.carworkbench.entity.CarEntity;
+import com.kirill.carworkbench.entity.ModEntities;
 import com.kirill.carworkbench.item.ModItems;
 import com.kirill.carworkbench.menu.CarWorkbenchMenu;
 import com.kirill.carworkbench.recipe.CarCraftingRecipe;
@@ -27,6 +29,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.PacketFlow;
@@ -36,6 +39,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -46,6 +51,7 @@ import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -53,6 +59,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -431,8 +438,134 @@ public final class CarWorkbenchGameTest {
 		}
 		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 20,
-				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40)), "every part must fit as designed, got " + positions);
+				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40, ModItems.CAR_BOTTOM.get(), 3)), "every part must fit as designed, got " + positions);
 		finish(helper, player);
+	}
+
+	/** Дно ставится на землю кликом: занимает 2x4 блока и не лезет в блоки, в игрока и в другую машину. */
+	@GameTest(template = "empty")
+	public static void carBottomIsPlacedOnGround(GameTestHelper helper) {
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get(), 3));
+		player.moveTo(helper.absoluteVec(new Vec3(4, 2, 3.5)));
+		placeCar(helper, player);
+		helper.assertTrue(cars(helper).isEmpty() && player.getMainHandItem().getCount() == 3, "must not be placed on the player");
+		player.moveTo(helper.absoluteVec(new Vec3(4, 2, 1)));
+		helper.setBlock(new BlockPos(5, 2, 4), Blocks.STONE);
+		placeCar(helper, player);
+		helper.assertTrue(cars(helper).isEmpty() && player.getMainHandItem().getCount() == 3, "must not be placed inside a block");
+		helper.setBlock(new BlockPos(5, 2, 4), Blocks.GRASS);
+		placeCar(helper, player);
+		helper.assertTrue(cars(helper).size() == 1 && player.getMainHandItem().getCount() == 2, "must be placed through grass and spend one item");
+		placeCar(helper, player);
+		helper.assertTrue(cars(helper).size() == 1 && player.getMainHandItem().getCount() == 2, "must not be placed on another car");
+
+		CarEntity car = cars(helper).get(0);
+		AABB box = car.getBoundingBox();
+		helper.assertTrue(box.getXsize() == 4 && box.getZsize() == 2 && Math.abs(box.getYsize() - CarEntity.BOTTOM_HEIGHT) < 1.0E-4, "bottom must take 4x2 blocks, got " + box);
+		helper.assertTrue(car.position().equals(helper.absoluteVec(new Vec3(4, 2, 4))) && !car.hasBody(), "must stand on the ground at the block corner, got " + car.position());
+		helper.assertTrue(!helper.getLevel().noCollision(player, box.deflate(0.1)), "car must be solid");
+		for (int tick = 0; tick < 20; tick++) {
+			car.tick();
+		}
+		helper.assertTrue(car.position().equals(helper.absoluteVec(new Vec3(4, 2, 4))) && car.onGround(), "car must stay in place, got " + car.position());
+
+		// Земля исчезла: машина падает на блок ниже.
+		for (int x = 0; x < 8; x++) {
+			for (int z = 0; z < 8; z++) {
+				helper.setBlock(new BlockPos(x, 1, z), Blocks.AIR);
+				helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+			}
+		}
+		for (int tick = 0; tick < 40; tick++) {
+			car.tick();
+		}
+		helper.assertTrue(Math.abs(car.getY() - helper.absoluteVec(new Vec3(0, 1, 0)).y) < 1.0E-4 && car.onGround(), "car must fall one block, got " + car.position());
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Кузов ставится на дно, сохраняется вместе с миром и снимается ударами раньше дна. */
+	@GameTest(template = "empty")
+	public static void carBodyGoesOnBottom(GameTestHelper helper) {
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		helper.assertTrue(!car.interact(player, InteractionHand.MAIN_HAND).consumesAction() && !car.hasBody(), "empty hand must do nothing");
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_SIDE.get()));
+		helper.assertTrue(!car.interact(player, InteractionHand.MAIN_HAND).consumesAction() && !car.hasBody(), "other parts must do nothing");
+
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_BODY.get(), 2));
+		helper.setBlock(new BlockPos(3, 3, 4), Blocks.STONE);
+		car.interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(!car.hasBody() && player.getMainHandItem().getCount() == 2, "low ceiling must stop the body");
+		helper.setBlock(new BlockPos(3, 3, 4), Blocks.AIR);
+		car.interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(car.hasBody() && player.getMainHandItem().getCount() == 1, "body must be mounted and spent");
+		helper.assertTrue(Math.abs(car.getBoundingBox().getYsize() - CarEntity.BODY_HEIGHT) < 1.0E-4, "car must become taller");
+		car.interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(player.getMainHandItem().getCount() == 1, "second body must not be spent");
+
+		CompoundTag saved = new CompoundTag();
+		helper.assertTrue(car.save(saved), "car must be saved");
+		CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(loaded.hasBody() && loaded.position().equals(car.position()) && loaded.getBoundingBox().equals(car.getBoundingBox()), "car must be the same after loading, got " + loaded.getBoundingBox());
+
+		player.getInventory().clearContent();
+		car.hurt(player.damageSources().playerAttack(player), 3);
+		helper.assertTrue(car.hasBody() && dropsOf(helper).isEmpty(), "weak hit must not break anything");
+		car.hurt(player.damageSources().playerAttack(player), 3);
+		helper.assertTrue(!car.hasBody() && !car.isRemoved() && dropsOf(helper).equals(List.of(ModItems.CAR_BODY.get())), "body must come off first, got " + dropsOf(helper));
+		car.hurt(player.damageSources().playerAttack(player), 4);
+		helper.assertTrue(car.isRemoved() && dropsOf(helper).size() == 2 && dropsOf(helper).contains(ModItems.CAR_BOTTOM.get()), "bottom must drop too, got " + dropsOf(helper));
+		entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+
+		// В творческом режиме предметы не тратятся и не выпадают.
+		player.setGameMode(GameType.CREATIVE);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		car = cars(helper).get(0);
+		helper.assertTrue(player.getMainHandItem().getCount() == 1, "creative must keep the bottom");
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_BODY.get()));
+		car.interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(car.hasBody() && player.getMainHandItem().getCount() == 1, "creative must keep the body");
+		car.hurt(player.damageSources().playerAttack(player), 1);
+		helper.assertTrue(!car.hasBody() && !car.isRemoved(), "one creative hit takes the body off");
+		car.hurt(player.damageSources().playerAttack(player), 1);
+		helper.assertTrue(car.isRemoved() && dropsOf(helper).isEmpty(), "creative must not drop items");
+		finish(helper, player);
+	}
+
+	/** Каменный пол и игрок перед ним лицом на юг. */
+	private static ServerPlayer carPlayer(GameTestHelper helper, ItemStack stack) {
+		for (int x = 0; x < 8; x++) {
+			for (int z = 0; z < 8; z++) {
+				helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+			}
+		}
+		ServerPlayer player = player(helper);
+		player.moveTo(helper.absoluteVec(new Vec3(4, 2, 1)));
+		player.setYRot(0);
+		player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+		return player;
+	}
+
+	private static void placeCar(GameTestHelper helper, ServerPlayer player) {
+		BlockHitResult hit = new BlockHitResult(helper.absoluteVec(new Vec3(4.2, 2, 4.2)), Direction.UP, helper.absolutePos(new BlockPos(4, 1, 4)), false);
+		player.getMainHandItem().useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
+	}
+
+	private static <T extends Entity> List<T> entities(GameTestHelper helper, EntityType<T> type) {
+		AABB area = new AABB(helper.absoluteVec(Vec3.ZERO), helper.absoluteVec(new Vec3(8, 8, 8)));
+		return new ArrayList<>(helper.getLevel().getEntities(type, area, entity -> true));
+	}
+
+	private static List<CarEntity> cars(GameTestHelper helper) {
+		return entities(helper, ModEntities.CAR.get());
+	}
+
+	private static List<Item> dropsOf(GameTestHelper helper) {
+		return entities(helper, EntityType.ITEM).stream().map(item -> item.getItem().getItem()).toList();
 	}
 
 	private static Map<Item, Integer> everything(ServerPlayer player, CarWorkbenchMenu menu) {
