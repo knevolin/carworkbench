@@ -59,7 +59,7 @@ public final class ServerSmokeTest {
 			int side = joined++ % 2 == 0 ? 2 : -2;
 			player.teleportTo(workbench.getX() + 0.5, workbench.getY(), workbench.getZ() + 0.5 + side);
 			player.getInventory().clearContent();
-			player.getInventory().setItem(0, new ItemStack(Items.DRIED_KELP, 24));
+			player.getInventory().setItem(0, new ItemStack(Items.BLACK_WOOL, 12));
 			player.getInventory().setItem(1, new ItemStack(Items.IRON_INGOT, 3));
 		}
 	}

@@ -222,7 +222,7 @@ public final class CarWorkbenchGameTest {
 					Slot slot = menu.getSlot(CarWorkbenchMenu.GRID_START + cell);
 					ItemStack old = slot.getItem().copy();
 					// Лишний предмет в пустой ячейке или недостающий в занятой.
-					slot.set(old.isEmpty() ? new ItemStack(Items.DRIED_KELP) : ItemStack.EMPTY);
+					slot.set(old.isEmpty() ? new ItemStack(Items.BLACK_WOOL) : ItemStack.EMPTY);
 					helper.assertTrue(result(menu).isEmpty(), "changed cell " + cell + " must cancel the result at " + left + "," + top);
 					slot.set(old);
 					helper.assertTrue(!result(menu).isEmpty(), "result must come back");
@@ -230,6 +230,16 @@ public final class CarWorkbenchGameTest {
 			}
 		}
 		helper.assertTrue(positions == 20, "all 20 positions must be checked");
+
+		// Шерсть другого цвета и прежний рецепт (8 ламинарий вокруг железа) не подходят.
+		clearGrid(menu);
+		placeWheel(menu, 0, 0, 1);
+		menu.getSlot(CarWorkbenchMenu.GRID_START + 1).set(new ItemStack(Items.WHITE_WOOL));
+		helper.assertTrue(result(menu).isEmpty(), "white wool must give nothing");
+		for (int cell = 0; cell < 9; cell++) {
+			menu.getSlot(CarWorkbenchMenu.GRID_START + cell % 3 + cell / 3 * 12).set(new ItemStack(cell == 4 ? Items.IRON_INGOT : Items.DRIED_KELP));
+		}
+		helper.assertTrue(gridCount(menu) == 9 && result(menu).isEmpty(), "old kelp recipe must give nothing");
 		clearGrid(menu);
 		finish(helper, player);
 	}
@@ -240,7 +250,7 @@ public final class CarWorkbenchGameTest {
 		CarWorkbenchMenu menu = open(helper, player);
 		placeWheel(menu, 9, 1, 3);
 		menu.clicked(CarWorkbenchMenu.RESULT_SLOT, 0, ClickType.PICKUP, player);
-		helper.assertTrue(menu.getCarried().is(ModItems.WHEEL.get()) && gridCount(menu) == 18, "one click must take one wheel and one item from each cell");
+		helper.assertTrue(menu.getCarried().is(ModItems.WHEEL.get()) && gridCount(menu) == 10, "one click must take one wheel and one item from each cell");
 		helper.assertTrue(result(menu).is(ModItems.WHEEL.get()), "next wheel must be offered");
 		menu.clicked(CarWorkbenchMenu.RESULT_SLOT, 0, ClickType.QUICK_MOVE, player);
 		helper.assertTrue(gridCount(menu) == 0 && result(menu).isEmpty() && player.getInventory().countItem(ModItems.WHEEL.get()) == 2, "shift-click must craft all the rest");
@@ -252,7 +262,7 @@ public final class CarWorkbenchGameTest {
 		fill(menu, CarWorkbenchMenu.GRID_END, CarWorkbenchMenu.HOTBAR_END, new ItemStack(Items.DIRT, 64));
 		placeWheel(menu, 0, 0, 2);
 		menu.clicked(CarWorkbenchMenu.RESULT_SLOT, 0, ClickType.QUICK_MOVE, player);
-		helper.assertTrue(gridCount(menu) == 18 && dropped(player) == 0, "full inventory must block shift-click");
+		helper.assertTrue(gridCount(menu) == 10 && dropped(player) == 0, "full inventory must block shift-click");
 		clearGrid(menu);
 		finish(helper, player);
 	}
@@ -287,8 +297,8 @@ public final class CarWorkbenchGameTest {
 		clearGrid(menu);
 
 		TransientCraftingContainer table = new TransientCraftingContainer(new NoMenu(), 3, 3);
-		for (int slot = 0; slot < 9; slot++) {
-			table.setItem(slot, new ItemStack(slot == 4 ? Items.IRON_INGOT : Items.DRIED_KELP));
+		for (int slot : new int[] {1, 3, 4, 5, 7}) {
+			table.setItem(slot, new ItemStack(slot == 4 ? Items.IRON_INGOT : Items.BLACK_WOOL));
 		}
 		helper.assertTrue(helper.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, table, helper.getLevel()).isEmpty(), "wheel must not work on a vanilla table");
 
@@ -332,8 +342,8 @@ public final class CarWorkbenchGameTest {
 		ClientboundUpdateRecipesPacket.toNetwork(buffer, wheel);
 		CarCraftingRecipe copy = (CarCraftingRecipe) ClientboundUpdateRecipesPacket.fromNetwork(buffer);
 		helper.assertTrue(buffer.readableBytes() == 0 && copy.getId().equals(wheel.getId()) && copy.getWidth() == 3 && copy.getHeight() == 3, "size must survive the network");
-		helper.assertTrue(copy.getIngredients().get(4).test(new ItemStack(Items.IRON_INGOT)) && copy.getIngredients().get(0).test(new ItemStack(Items.DRIED_KELP))
-				&& !copy.getIngredients().get(0).test(new ItemStack(Items.IRON_INGOT)), "ingredients must survive the network");
+		helper.assertTrue(copy.getIngredients().get(4).test(new ItemStack(Items.IRON_INGOT)) && copy.getIngredients().get(1).test(new ItemStack(Items.BLACK_WOOL))
+				&& !copy.getIngredients().get(1).test(new ItemStack(Items.IRON_INGOT)) && copy.getIngredients().get(0).isEmpty(), "ingredients must survive the network");
 		helper.assertTrue(copy.getResultItem(helper.getLevel().registryAccess()).is(ModItems.WHEEL.get()), "result must survive the network");
 		helper.succeed();
 	}
@@ -425,21 +435,22 @@ public final class CarWorkbenchGameTest {
 		return items;
 	}
 
-	/** Изделия в пересчёте на сырьё: колесо = 8 ламинарии + 1 железо, 4 глины = 1 камень. */
+	/** Изделия в пересчёте на сырьё: колесо = 4 чёрной шерсти + 1 железо, 4 глины = 1 камень. */
 	private static Map<String, Integer> balance(ServerPlayer player, CarWorkbenchMenu menu) {
 		Map<Item, Integer> items = everything(player, menu);
 		int wheels = items.getOrDefault(ModItems.WHEEL.get(), 0);
-		return Map.of("kelp", items.getOrDefault(Items.DRIED_KELP, 0) + wheels * 8,
+		return Map.of("wool", items.getOrDefault(Items.BLACK_WOOL, 0) + wheels * 4,
 				"iron", items.getOrDefault(Items.IRON_INGOT, 0) + wheels,
 				"stone", items.getOrDefault(Items.STONE, 0) * 4 + items.getOrDefault(Items.CLAY_BALL, 0),
 				"buckets", items.getOrDefault(Items.WATER_BUCKET, 0) + items.getOrDefault(Items.BUCKET, 0),
 				"dirt", items.getOrDefault(Items.DIRT, 0));
 	}
 
+	/** Железо в центре, чёрная шерсть крестом вокруг, углы пустые. */
 	private static void placeWheel(CarWorkbenchMenu menu, int left, int top, int count) {
-		for (int cell = 0; cell < 9; cell++) {
+		for (int cell : new int[] {1, 3, 4, 5, 7}) {
 			int slot = CarWorkbenchMenu.GRID_START + left + cell % 3 + (top + cell / 3) * 12;
-			menu.getSlot(slot).set(new ItemStack(cell == 4 ? Items.IRON_INGOT : Items.DRIED_KELP, count));
+			menu.getSlot(slot).set(new ItemStack(cell == 4 ? Items.IRON_INGOT : Items.BLACK_WOOL, count));
 		}
 	}
 

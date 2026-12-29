@@ -282,7 +282,7 @@ public final class ClientScenario {
 	private static void wheel(BlockPos pos) throws Exception {
 		command("clear @s");
 		command("setblock " + at(pos) + " carworkbench:car_workbench");
-		command("item replace entity @s hotbar.0 with dried_kelp 24");
+		command("item replace entity @s hotbar.0 with black_wool 12");
 		command("item replace entity @s hotbar.1 with iron_ingot 3");
 		sleepTicks(20);
 		press(MC.options.keyUse);
@@ -333,16 +333,14 @@ public final class ClientScenario {
 		sleepTicks(10);
 	}
 
-	/** 24 ламинарии и 3 железа лежат в первых ячейках хотбара. Состояние проверяется глазами клиента. */
+	/** 12 чёрной шерсти и 3 железа лежат в первых ячейках хотбара. Состояние проверяется глазами клиента. */
 	private static void craftThreeWheels(String screenshot) throws Exception {
 		int hotbar = CarWorkbenchMenu.INVENTORY_END;
 		int corner = CarWorkbenchMenu.GRID_START + 9 + 12;
 		click(hotbar, 0);
 		for (int i = 0; i < 3; i++) {
-			for (int cell = 0; cell < 9; cell++) {
-				if (cell != 4) {
-					click(corner + cell % 3 + cell / 3 * 12, 1);
-				}
+			for (int cell : new int[] {1, 3, 5, 7}) {
+				click(corner + cell % 3 + cell / 3 * 12, 1);
 			}
 		}
 		click(hotbar + 1, 0);
@@ -352,8 +350,8 @@ public final class ClientScenario {
 		click(CarWorkbenchMenu.RESULT_SLOT, 0);
 		click(hotbar, 0);
 		sleepTicks(10);
-		String after = onClient(() -> MC.player.containerMenu.getSlot(corner).getItem() + ", " + MC.player.containerMenu.getSlot(0).getItem() + ", " + MC.player.containerMenu.getSlot(hotbar).getItem());
-		check(after.equals("2 dried_kelp, 1 wheel, 1 wheel"), "one wheel must be taken, got " + after);
+		String after = onClient(() -> MC.player.containerMenu.getSlot(corner + 1).getItem() + ", " + MC.player.containerMenu.getSlot(0).getItem() + ", " + MC.player.containerMenu.getSlot(hotbar).getItem());
+		check(after.equals("2 black_wool, 1 wheel, 1 wheel"), "one wheel must be taken, got " + after);
 		shiftClick(CarWorkbenchMenu.RESULT_SLOT);
 		sleepTicks(20);
 		boolean empty = onClient(() -> IntStream.range(0, CarWorkbenchMenu.GRID_END).noneMatch(slot -> MC.player.containerMenu.getSlot(slot).hasItem()));

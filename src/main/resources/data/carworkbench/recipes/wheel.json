@@ -1,13 +1,13 @@
 {
   "type": "carworkbench:car_crafting",
   "pattern": [
-    "KKK",
-    "KIK",
-    "KKK"
+    " W ",
+    "WIW",
+    " W "
   ],
   "key": {
-    "K": {
-      "item": "minecraft:dried_kelp"
+    "W": {
+      "item": "minecraft:black_wool"
     },
     "I": {
       "tag": "forge:ingots/iron"
