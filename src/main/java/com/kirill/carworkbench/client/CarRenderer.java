@@ -12,7 +12,7 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
 
-/** Рисует дно и, если он установлен, кузов. */
+/** Рисует дно и установленные на него детали. */
 public class CarRenderer extends EntityRenderer<CarEntity> {
 	private static final ResourceLocation TEXTURE = new ResourceLocation(CarWorkbenchMod.MOD_ID, "textures/entity/car.png");
 
@@ -30,6 +30,12 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 		CarModel.BOTTOM.render(poseStack.last(), buffer, light);
 		if (car.hasBody()) {
 			CarModel.BODY.render(poseStack.last(), buffer, light);
+		}
+		if (car.hasHood()) {
+			CarModel.HOOD.render(poseStack.last(), buffer, light);
+		}
+		if (car.hasTrunk()) {
+			CarModel.TRUNK.render(poseStack.last(), buffer, light);
 		}
 		poseStack.popPose();
 		super.render(car, yaw, partialTick, poseStack, buffers, light);

@@ -24,7 +24,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** Машина в мире: дно и, если его поставили, кузов сверху. Пока не ездит. */
+/** Машина в мире: дно, на нём кузов, на кузове капот и багажник. Пока не ездит. */
 public class CarEntity extends Entity {
 	public static final float WIDTH = 2;
 	/** Не больше 4: игра ищет сущности не дальше двух блоков от их центра. */
@@ -36,6 +36,8 @@ public class CarEntity extends Entity {
 
 	/** Сервер сам рассылает это значение всем игрокам рядом. */
 	private static final EntityDataAccessor<Boolean> HAS_BODY = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Boolean> HAS_HOOD = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Boolean> HAS_TRUNK = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 
 	private float damage;
 
@@ -46,6 +48,8 @@ public class CarEntity extends Entity {
 	@Override
 	protected void defineSynchedData() {
 		entityData.define(HAS_BODY, false);
+		entityData.define(HAS_HOOD, false);
+		entityData.define(HAS_TRUNK, false);
 	}
 
 	public boolean hasBody() {
@@ -54,6 +58,14 @@ public class CarEntity extends Entity {
 
 	public void setBody(boolean body) {
 		entityData.set(HAS_BODY, body);
+	}
+
+	public boolean hasHood() {
+		return entityData.get(HAS_HOOD);
+	}
+
+	public boolean hasTrunk() {
+		return entityData.get(HAS_TRUNK);
 	}
 
 	@Override
@@ -92,17 +104,19 @@ public class CarEntity extends Entity {
 	@Override
 	public InteractionResult interact(Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
-		if (hasBody() || !stack.is(ModItems.CAR_BODY.get())) {
+		EntityDataAccessor<Boolean> part = partFor(stack);
+		if (part == null || entityData.get(part)) {
 			return InteractionResult.PASS;
 		}
-		if (!hasRoom(true)) {
+		// Капот и багажник не выходят за рамку кузова, место нужно только самому кузову.
+		if (part == HAS_BODY && !hasRoom(true)) {
 			if (!level().isClientSide) {
 				player.displayClientMessage(Component.translatable("message.carworkbench.no_room_for_body"), true);
 			}
 			return InteractionResult.FAIL;
 		}
 		if (!level().isClientSide) {
-			setBody(true);
+			entityData.set(part, true);
 			playSound(SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
 			if (!player.getAbilities().instabuild) {
 				stack.shrink(1);
@@ -111,7 +125,18 @@ public class CarEntity extends Entity {
 		return InteractionResult.sidedSuccess(level().isClientSide);
 	}
 
-	/** Удары сначала снимают кузов, потом разбирают дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Какую деталь ставит этот предмет. Капот и багажник держатся на кузове, без него их не поставить. */
+	private EntityDataAccessor<Boolean> partFor(ItemStack stack) {
+		if (stack.is(ModItems.CAR_BODY.get())) {
+			return HAS_BODY;
+		}
+		if (hasBody() && stack.is(ModItems.CAR_HOOD.get())) {
+			return HAS_HOOD;
+		}
+		return hasBody() && stack.is(ModItems.CAR_TRUNK.get()) ? HAS_TRUNK : null;
+	}
+
+	/** Удары снимают по одной детали: багажник, капот, кузов, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -127,7 +152,13 @@ public class CarEntity extends Entity {
 			damage = 0;
 			boolean drop = !creative && level().getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS);
 			playSound(SoundEvents.METAL_BREAK, 1, 1);
-			if (hasBody()) {
+			if (hasTrunk()) {
+				entityData.set(HAS_TRUNK, false);
+				drop(drop, ModItems.CAR_TRUNK.get());
+			} else if (hasHood()) {
+				entityData.set(HAS_HOOD, false);
+				drop(drop, ModItems.CAR_HOOD.get());
+			} else if (hasBody()) {
 				setBody(false);
 				drop(drop, ModItems.CAR_BODY.get());
 			} else {
@@ -180,10 +211,14 @@ public class CarEntity extends Entity {
 	@Override
 	protected void readAdditionalSaveData(CompoundTag tag) {
 		setBody(tag.getBoolean("Body"));
+		entityData.set(HAS_HOOD, tag.getBoolean("Hood"));
+		entityData.set(HAS_TRUNK, tag.getBoolean("Trunk"));
 	}
 
 	@Override
 	protected void addAdditionalSaveData(CompoundTag tag) {
 		tag.putBoolean("Body", hasBody());
+		tag.putBoolean("Hood", hasHood());
+		tag.putBoolean("Trunk", hasTrunk());
 	}
 }

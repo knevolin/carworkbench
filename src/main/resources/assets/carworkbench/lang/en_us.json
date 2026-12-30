@@ -7,6 +7,8 @@
   "item.carworkbench.seat": "Car Seat",
   "item.carworkbench.car_body": "Car Body",
   "item.carworkbench.car_side": "Car Side",
+  "item.carworkbench.car_hood": "Car Hood",
+  "item.carworkbench.car_trunk": "Car Trunk Lid",
   "item.carworkbench.iron_beam": "Iron Beam",
   "item.carworkbench.car_bottom": "Car Bottom",
   "entity.carworkbench.car": "Car",

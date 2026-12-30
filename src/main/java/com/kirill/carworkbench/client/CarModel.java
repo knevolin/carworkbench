@@ -25,6 +25,8 @@ final class CarModel {
 
 	static final CarModel BOTTOM = bottom();
 	static final CarModel BODY = body();
+	static final CarModel HOOD = lid(0.78F, 1.94F, 0.78F, 1.84F);
+	static final CarModel TRUNK = lid(-1.94F, -1.12F, -1.86F, -1.12F);
 
 	private record Quad(Vector3f[] corners, float[] u, float[] v, Vector3f normal) {
 	}
@@ -60,7 +62,7 @@ final class CarModel {
 		return m;
 	}
 
-	/** Седан по образцу Ford Crown Victoria. Окна пустые, как на картинке предмета. Капота и багажника нет: отсеки открыты сверху. */
+	/** Седан по образцу Ford Crown Victoria. Окна пустые, как на картинке предмета. Капот и багажник – отдельные детали, без них отсеки открыты сверху. */
 	private static CarModel body() {
 		CarModel m = new CarModel();
 		// Борта с вырезами под колёса.
@@ -98,6 +100,13 @@ final class CarModel {
 		m.pillar(0.72F, 0.80F, 0.14F, 0.22F);
 		m.pillar(-0.22F, -0.12F, -0.22F, -0.12F);
 		m.pillar(-1.14F, -0.84F, -0.80F, -0.50F);
+		return m;
+	}
+
+	/** Крышка капота или багажника: края скошены. Сначала границы по длине снизу, потом сверху. */
+	private static CarModel lid(float bottomFrom, float bottomTo, float topFrom, float topTo) {
+		CarModel m = new CarModel();
+		m.frustum(LIGHT, 0.86F, 0.92F, new float[] {-0.92F, 0.92F, bottomFrom, bottomTo}, new float[] {-0.84F, 0.84F, topFrom, topTo});
 		return m;
 	}
 

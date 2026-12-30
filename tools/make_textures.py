@@ -200,6 +200,34 @@ def car_bottom(d):
                 d.line((side, top, side, top + 2), fill=EDGE)
 
 
+def lid(d, front, back, top, bottom):
+    """Крышка в перспективе, 32x32: ближний край широкий и загнут вниз. front и back – отступы краёв от боков картинки."""
+    light, body, dark, edge = (206, 211, 218), (158, 164, 172), (118, 124, 132), (62, 66, 74)
+    d.polygon([(back, top), (31 - back, top), (31 - front, bottom), (front, bottom)], fill=light, outline=edge)
+    d.line((back + 1, top + 1, 30 - back, top + 1), fill=(228, 232, 238))
+    d.rectangle((front, bottom, 31 - front, bottom + 4), fill=body, outline=edge)
+    d.line((front + 1, bottom + 3, 30 - front, bottom + 3), fill=dark)
+
+
+def car_hood(d):
+    """Капот: длинный, с двумя рёбрами и значком спереди."""
+    lid(d, 1, 6, 5, 22)
+    for x0, x1 in ((12, 9), (19, 22)):
+        d.line((x0, 7, x1, 20), fill=(158, 164, 172))
+    d.rectangle((14, 23, 17, 24), fill=(36, 78, 170))
+
+
+def car_trunk(d):
+    """Багажник: короткий, с замком, номером и красными фонарями по краям."""
+    lid(d, 1, 4, 10, 20)
+    d.line((6, 17, 25, 17), fill=(158, 164, 172))
+    d.rectangle((2, 21, 5, 22), fill=(200, 34, 30))
+    d.rectangle((26, 21, 29, 22), fill=(200, 34, 30))
+    d.rectangle((12, 21, 19, 23), fill=(240, 242, 245))
+    d.line((13, 22, 18, 22), fill=(60, 80, 140))
+    d.rectangle((15, 18, 16, 18), fill=(62, 66, 74))
+
+
 def car():
     """Текстура машины в мире: плитки 16x16, номера те же, что в CarModel."""
     img = Image.new("RGBA", (64, 64))
@@ -264,7 +292,8 @@ if __name__ == "__main__":
         item(part.__name__, part)
     for name in ("car_body", "car_side"):
         item(name, crown_victoria, 32)
-    item("car_bottom", car_bottom, 32)
+    for part in (car_bottom, car_hood, car_trunk):
+        item(part.__name__, part, 32)
     car()
     top()
     side()

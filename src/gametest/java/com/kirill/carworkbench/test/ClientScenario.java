@@ -1,5 +1,6 @@
 package com.kirill.carworkbench.test;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.function.BooleanSupplier;
@@ -118,8 +119,9 @@ public final class ClientScenario {
 		BlockPos pos = onClient(() -> ((BlockHitResult) MC.hitResult).getBlockPos().above());
 		target = Vec3.atCenterOf(pos);
 		// Части независимы: их можно запускать одновременно в разных папках игры (CW_RUN_DIR).
-		String part = System.getProperty("cw.clientTest");
-		if (part.equals("1") || part.equals("block")) {
+		// Можно назвать несколько через запятую, "1" – все.
+		List<String> parts = List.of(System.getProperty("cw.clientTest").split(","));
+		if (parts.contains("1") || parts.contains("block")) {
 			block(pos);
 			creativeTab();
 			vanillaCrafting(pos);
@@ -128,13 +130,19 @@ public final class ClientScenario {
 			bigPart("car-bottom-craft.png", ModItems.CAR_BOTTOM.get(), " I  IIII  I " + " IIIIIIIIII " + " IIIIIIIIII " + " I  IIII  I ");
 			car(pos);
 		}
-		if (part.equals("1") || part.equals("window")) {
-			window(pos);
-			wheel(pos);
+		if (parts.contains("1") || parts.contains("parts")) {
+			command("gamemode survival");
+			command("setblock " + at(pos) + " carworkbench:car_workbench");
 			bigPart("car-body.png", ModItems.CAR_BODY.get(), "   IIIIII   " + "  IGGIIGGI  " + "IIIIIIIIIIII" + "I  IIIIII  I");
 			// Раскладка со снимка экрана пользователя, один в один.
 			bigPart("car-side.png", ModItems.CAR_SIDE.get(), "    IIIII   " + "   I  I  I  " + " IIIIIIIIII " + " I  IIII  I ");
+			bigPart("car-hood.png", ModItems.CAR_HOOD.get(), " ".repeat(12) + " IIII       " + " I          ");
+			bigPart("car-trunk.png", ModItems.CAR_TRUNK.get(), " ".repeat(12) + "        III " + "          I ");
 			bigPart("iron-beam.png", ModItems.IRON_BEAM.get(), " ".repeat(12) + "    III     ");
+		}
+		if (parts.contains("1") || parts.contains("window")) {
+			window(pos);
+			wheel(pos);
 			russian(pos);
 			reopenWorld(id, pos);
 		}
@@ -243,14 +251,33 @@ public final class ClientScenario {
 			sleepTicks(20);
 			screenshot(end > 0 ? "car-open-east.png" : "car-open-west.png");
 		}
+		// Капот и багажник ставятся на кузов настоящими кликами.
+		command("gamemode survival");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
+		for (Item lid : new Item[] {ModItems.CAR_HOOD.get(), ModItems.CAR_TRUNK.get()}) {
+			boolean hood = lid == ModItems.CAR_HOOD.get();
+			command("item replace entity @s weapon.mainhand with carworkbench:" + (hood ? "car_hood" : "car_trunk"));
+			waitFor(() -> MC.player.getMainHandItem().is(lid), 15);
+			sleepTicks(10);
+			press(MC.options.keyUse);
+			waitFor(() -> (hood ? clientCar().hasHood() : clientCar().hasTrunk()) && MC.player.getMainHandItem().isEmpty(), 10);
+			check(onClient(() -> clientCar().hasTrunk() != hood), "client must see only the mounted lid");
+		}
 		command("gamemode creative");
+		for (int side : new int[] {1, -1}) {
+			command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x + side * 3.6, center.y + 0.6, center.z - 2.6, center.x, center.y - 1, center.z));
+			sleepTicks(20);
+			screenshot(side > 0 ? "car-front-closed.png" : "car-back-closed.png");
+		}
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
-		for (int hit = 0; hit < 2; hit++) {
+		for (int hit = 0; hit < 4; hit++) {
 			press(MC.options.keyAttack);
 			sleepTicks(20);
-			check(hit == 0 ? onClient(() -> clientCar() != null && !clientCar().hasBody()) : onClient(() -> clientCar() == null), "hit " + hit + " must take one part off");
+			int left = 3 - hit;
+			check(onClient(() -> left == 0 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == left > 2 && clientCar().hasBody() == left > 1),
+					"hit " + hit + " must take one part off");
 		}
 	}
 
@@ -467,9 +494,9 @@ public final class ClientScenario {
 		});
 		Thread.sleep(1000);
 		waitFor(() -> MC.getOverlay() == null, 60);
-		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
 				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
-		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Железный брус, Дно машины"), "russian part names, got " + parts);
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Железный брус, Дно машины"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
 		command("setblock " + at(pos) + " carworkbench:car_workbench");

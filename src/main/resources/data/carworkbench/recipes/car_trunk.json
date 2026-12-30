@@ -1,0 +1,15 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "III",
+    "  I"
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:car_trunk"
+  }
+}

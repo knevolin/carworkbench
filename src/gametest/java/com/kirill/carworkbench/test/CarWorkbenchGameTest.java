@@ -178,16 +178,16 @@ public final class CarWorkbenchGameTest {
 					player.getInventory().setItem(slot, samples[random.nextInt(samples.length)].copy());
 				}
 			}
-			Map<Item, Integer> before = beamsAsIron(contents(player, null));
+			Map<Item, Integer> before = ironPartsAsIron(contents(player, null));
 			CarWorkbenchMenu menu = open(helper, player);
 
 			for (int click = 0; click < 300; click++) {
 				randomClick(menu, player, random);
-				Map<Item, Integer> now = beamsAsIron(contents(player, menu));
+				Map<Item, Integer> now = ironPartsAsIron(contents(player, menu));
 				helper.assertTrue(now.equals(before), "round " + round + " click " + click + ": " + before + " became " + now);
 			}
 			player.closeContainer();
-			Map<Item, Integer> after = beamsAsIron(everything(player, null));
+			Map<Item, Integer> after = ironPartsAsIron(everything(player, null));
 			helper.assertTrue(after.equals(before), "round " + round + " after closing: " + before + " became " + after);
 			drops(player).forEach(ItemEntity::discard);
 		}
@@ -361,18 +361,27 @@ public final class CarWorkbenchGameTest {
 		ServerPlayer player = player(helper);
 		int crafted = 0;
 		int beams = 0;
-		for (int round = 0; round < 400; round++) {
+		int hoods = 0;
+		int trunks = 0;
+		for (int round = 0; round < 660; round++) {
 			player.getInventory().clearContent();
 			CarWorkbenchMenu menu = open(helper, player);
 			if (round % 3 == 0) {
 				fill(menu, CarWorkbenchMenu.GRID_END, CarWorkbenchMenu.HOTBAR_END - random.nextInt(3), new ItemStack(Items.DIRT, 64));
 			}
-			int kind = random.nextInt(3);
+			int kind = random.nextInt(5);
 			if (kind == 0) {
 				placeWheel(menu, random.nextInt(10), random.nextInt(2), 1 + random.nextInt(20));
 			} else if (kind == 1) {
 				int first = CarWorkbenchMenu.GRID_START + random.nextInt(4) * 12 + random.nextInt(10);
 				fill(menu, first, first + 3, new ItemStack(Items.IRON_INGOT, 1 + random.nextInt(20)));
+			} else if (kind < 4) {
+				// Капот: 4 слитка и один под левым краем. Багажник: 3 слитка и один под правым.
+				boolean hood = kind == 2;
+				int first = CarWorkbenchMenu.GRID_START + random.nextInt(3) * 12 + random.nextInt(hood ? 9 : 10);
+				ItemStack iron = new ItemStack(Items.IRON_INGOT, 1 + random.nextInt(20));
+				fill(menu, first, first + (hood ? 4 : 3), iron);
+				menu.getSlot(first + 12 + (hood ? 0 : 2)).set(iron.copy());
 			} else {
 				int cell = CarWorkbenchMenu.GRID_START + random.nextInt(4) * 12 + random.nextInt(10);
 				menu.getSlot(cell).set(new ItemStack(Items.WATER_BUCKET));
@@ -393,11 +402,13 @@ public final class CarWorkbenchGameTest {
 			helper.assertTrue(balance(player, null).equals(before), "round " + round + " after closing");
 			Map<Item, Integer> end = everything(player, null);
 			beams += end.getOrDefault(ModItems.IRON_BEAM.get(), 0);
+			hoods += end.getOrDefault(ModItems.CAR_HOOD.get(), 0);
+			trunks += end.getOrDefault(ModItems.CAR_TRUNK.get(), 0);
 			crafted += end.getOrDefault(ModItems.WHEEL.get(), 0) + end.getOrDefault(Items.CLAY_BALL, 0);
 			drops(player).forEach(ItemEntity::discard);
 		}
-		LogUtils.getLogger().info("CW random crafting made {} items and {} beams", crafted, beams);
-		helper.assertTrue(crafted > 200 && beams > 200, "the test must really craft, got " + crafted + " and " + beams);
+		LogUtils.getLogger().info("CW random crafting made {} items, {} beams, {} hoods and {} trunks", crafted, beams, hoods, trunks);
+		helper.assertTrue(crafted > 200 && beams > 200 && hoods > 200 && trunks > 200, "the test must really craft, got " + crafted + ", " + beams + ", " + hoods + ", " + trunks);
 		finish(helper, player);
 	}
 
@@ -426,7 +437,10 @@ public final class CarWorkbenchGameTest {
 					for (int slot = CarWorkbenchMenu.GRID_START; slot < CarWorkbenchMenu.GRID_END; slot++) {
 						ItemStack old = menu.getSlot(slot).getItem().copy();
 						menu.getSlot(slot).set(old.isEmpty() ? new ItemStack(Items.IRON_INGOT) : ItemStack.EMPTY);
-						helper.assertTrue(result(menu).isEmpty(), where + ": changed slot " + slot + " must cancel the result");
+						// Багажник без нижнего слитка – это брус, и наоборот. Других таких пар быть не должно.
+						boolean neighbour = part == ModItems.CAR_TRUNK.get() && result(menu).is(ModItems.IRON_BEAM.get())
+								|| part == ModItems.IRON_BEAM.get() && result(menu).is(ModItems.CAR_TRUNK.get());
+						helper.assertTrue(result(menu).isEmpty() || neighbour, where + ": changed slot " + slot + " must cancel the result");
 						menu.getSlot(slot).set(old);
 					}
 					player.getInventory().clearContent();
@@ -438,7 +452,8 @@ public final class CarWorkbenchGameTest {
 		}
 		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 20,
-				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40, ModItems.CAR_BOTTOM.get(), 3)), "every part must fit as designed, got " + positions);
+				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40, ModItems.CAR_BOTTOM.get(), 3,
+				ModItems.CAR_HOOD.get(), 27, ModItems.CAR_TRUNK.get(), 30)), "every part must fit as designed, got " + positions);
 		finish(helper, player);
 	}
 
@@ -536,6 +551,83 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Капот и багажник ставятся на кузов в любом порядке, сохраняются и снимаются раньше кузова. */
+	@GameTest(template = "empty")
+	public static void hoodAndTrunkGoOnBody(GameTestHelper helper) {
+		Item hood = ModItems.CAR_HOOD.get();
+		Item trunk = ModItems.CAR_TRUNK.get();
+		for (boolean hoodFirst : new boolean[] {true, false}) {
+			ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+			placeCar(helper, player);
+			CarEntity car = cars(helper).get(0);
+			for (Item lid : List.of(hood, trunk)) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(lid));
+				helper.assertTrue(!car.interact(player, InteractionHand.MAIN_HAND).consumesAction() && !car.hasHood() && !car.hasTrunk() && player.getMainHandItem().getCount() == 1, lid + " needs the body");
+			}
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_BODY.get()));
+			car.interact(player, InteractionHand.MAIN_HAND);
+			helper.assertTrue(car.hasBody() && !car.hasHood() && !car.hasTrunk(), "the body must come without lids");
+			AABB box = car.getBoundingBox();
+
+			for (Item lid : hoodFirst ? List.of(hood, trunk) : List.of(trunk, hood)) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(lid, 2));
+				car.interact(player, InteractionHand.MAIN_HAND);
+				helper.assertTrue((lid == hood ? car.hasHood() : car.hasTrunk()) && player.getMainHandItem().getCount() == 1, lid + " must be mounted and spent");
+				car.interact(player, InteractionHand.MAIN_HAND);
+				helper.assertTrue(player.getMainHandItem().getCount() == 1, "second " + lid + " must not be spent");
+				boolean first = lid == (hoodFirst ? hood : trunk);
+				helper.assertTrue(!first || car.hasHood() != car.hasTrunk(), "only one lid must appear");
+				checkLoaded(helper, car);
+			}
+			helper.assertTrue(car.getBoundingBox().equals(box), "lids must not change the box");
+
+			player.getInventory().clearContent();
+			List<Item> order = List.of(trunk, hood, ModItems.CAR_BODY.get(), ModItems.CAR_BOTTOM.get());
+			for (int hit = 0; hit < order.size(); hit++) {
+				helper.assertTrue(!car.isRemoved(), "car must still exist before hit " + hit);
+				car.hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(order.get(hit))), "hit " + hit + " must drop " + order.get(hit) + ", got " + dropsOf(helper));
+				helper.assertTrue(!car.hasTrunk() && car.hasHood() == hit < 1 && car.hasBody() == hit < 2, "hit " + hit + " must take one part off");
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(car.isRemoved(), "the last hit must remove the car");
+			player.server.getPlayerList().remove(player);
+		}
+
+		// В творческом режиме предметы не тратятся и не выпадают.
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		player.setGameMode(GameType.CREATIVE);
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		for (Item part : List.of(ModItems.CAR_BODY.get(), hood, trunk)) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+			car.interact(player, InteractionHand.MAIN_HAND);
+			helper.assertTrue(player.getMainHandItem().getCount() == 1, "creative must keep " + part);
+		}
+		helper.assertTrue(car.hasHood() && car.hasTrunk(), "creative must mount both lids");
+		for (int hit = 0; hit < 4; hit++) {
+			helper.assertTrue(!car.isRemoved(), "one creative hit must take only one part off");
+			car.hurt(player.damageSources().playerAttack(player), 1);
+		}
+		helper.assertTrue(car.isRemoved() && dropsOf(helper).isEmpty(), "creative must not drop items");
+		finish(helper, player);
+	}
+
+	/** Машина после сохранения и загрузки та же. */
+	private static void checkLoaded(GameTestHelper helper, CarEntity car) {
+		CompoundTag saved = new CompoundTag();
+		helper.assertTrue(car.save(saved), "car must be saved");
+		CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(loaded.hasBody() == car.hasBody() && loaded.hasHood() == car.hasHood() && loaded.hasTrunk() == car.hasTrunk(), "parts must survive saving");
+		// Машины из прежней версии мода: меток крышек нет, кузов остаётся.
+		saved.remove("Hood");
+		saved.remove("Trunk");
+		loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(loaded.hasBody() && !loaded.hasHood() && !loaded.hasTrunk(), "old cars must keep the body");
+	}
+
 	/** Каменный пол и игрок перед ним лицом на юг. */
 	private static ServerPlayer carPlayer(GameTestHelper helper, ItemStack stack) {
 		for (int x = 0; x < 8; x++) {
@@ -574,18 +666,20 @@ public final class CarWorkbenchGameTest {
 		return items;
 	}
 
-	/** Случайные клики могут сами собрать брус из трёх слитков, поэтому считаем его железом. */
-	private static Map<Item, Integer> beamsAsIron(Map<Item, Integer> items) {
-		Integer beams = items.remove(ModItems.IRON_BEAM.get());
-		if (beams != null) {
-			items.merge(Items.IRON_INGOT, beams * 3, Integer::sum);
-		}
+	/** Случайные клики могут сами собрать детали из слитков, поэтому считаем их железом: брус 3, багажник 4, капот 5. */
+	private static Map<Item, Integer> ironPartsAsIron(Map<Item, Integer> items) {
+		Map.of(ModItems.IRON_BEAM.get(), 3, ModItems.CAR_TRUNK.get(), 4, ModItems.CAR_HOOD.get(), 5).forEach((part, iron) -> {
+			Integer count = items.remove(part);
+			if (count != null) {
+				items.merge(Items.IRON_INGOT, count * iron, Integer::sum);
+			}
+		});
 		return items;
 	}
 
-	/** Изделия в пересчёте на сырьё: колесо = 4 чёрной шерсти + 1 железо, брус = 3 железа, 4 глины = 1 камень. */
+	/** Изделия в пересчёте на сырьё: колесо = 4 чёрной шерсти + 1 железо, брус, багажник и капот = 3, 4 и 5 железа, 4 глины = 1 камень. */
 	private static Map<String, Integer> balance(ServerPlayer player, CarWorkbenchMenu menu) {
-		Map<Item, Integer> items = beamsAsIron(everything(player, menu));
+		Map<Item, Integer> items = ironPartsAsIron(everything(player, menu));
 		int wheels = items.getOrDefault(ModItems.WHEEL.get(), 0);
 		return Map.of("wool", items.getOrDefault(Items.BLACK_WOOL, 0) + wheels * 4,
 				"iron", items.getOrDefault(Items.IRON_INGOT, 0) + wheels,
