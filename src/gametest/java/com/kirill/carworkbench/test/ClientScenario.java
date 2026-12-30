@@ -269,6 +269,25 @@ public final class ClientScenario {
 			sleepTicks(20);
 			screenshot(side > 0 ? "car-front-closed.png" : "car-back-closed.png");
 		}
+		// Крышки открываются кликом пустой рукой, каждая своя, и так же закрываются.
+		command("gamemode survival");
+		clickLid(center, true);
+		waitFor(() -> clientCar().isHoodOpen() && !clientCar().isTrunkOpen(), 10);
+		clickLid(center, false);
+		waitFor(() -> clientCar().isHoodOpen() && clientCar().isTrunkOpen(), 10);
+		sleepTicks(20);
+		check(onClient(() -> clientCar().hoodSwing.get(1) == 1 && clientCar().trunkSwing.get(1) == 1), "lids must be fully raised");
+		command("gamemode creative");
+		for (int side : new int[] {1, -1}) {
+			command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x + side * 3.6, center.y + 0.6, center.z - 2.6, center.x, center.y - 1, center.z));
+			sleepTicks(20);
+			screenshot(side > 0 ? "car-hood-raised.png" : "car-trunk-raised.png");
+		}
+		clickLid(center, true);
+		waitFor(() -> !clientCar().isHoodOpen() && clientCar().isTrunkOpen(), 10);
+		sleepTicks(20);
+		check(onClient(() -> clientCar().hoodSwing.get(1) == 0), "hood must be fully lowered");
+		target = center.add(0, 0.2, -0.9);
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
@@ -279,6 +298,15 @@ public final class ClientScenario {
 			check(onClient(() -> left == 0 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == left > 2 && clientCar().hasBody() == left > 1),
 					"hit " + hit + " must take one part off");
 		}
+	}
+
+	/** Подходит к капоту или багажнику сбоку и кликает правой кнопкой. Машина стоит передом на восток. */
+	private static void clickLid(Vec3 center, boolean hood) throws Exception {
+		double x = center.x + (hood ? 1.4 : -1.5);
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", x, center.y, center.z - 2.6));
+		sleepTicks(10);
+		target = new Vec3(x, center.y + 0.5, center.z - 0.9);
+		press(MC.options.keyUse);
 	}
 
 	private static CarEntity clientCar() {

@@ -37,6 +37,7 @@ import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -611,6 +612,83 @@ public final class CarWorkbenchGameTest {
 		}
 		helper.assertTrue(car.isRemoved() && dropsOf(helper).isEmpty(), "creative must not drop items");
 		finish(helper, player);
+	}
+
+	/** Клик по капоту или багажнику открывает и закрывает именно его, как бы ни стояла машина. */
+	@GameTest(template = "empty")
+	public static void lidsOpenByClick(GameTestHelper helper) {
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		// Точки в осях машины: x – вбок, z – вперёд. Глаза игрока на высоте 1.62.
+		Vec3 hoodSide = new Vec3(0.9, 0.5, 1.4);
+		Vec3 trunkSide = new Vec3(0.9, 0.5, -1.5);
+		Vec3 door = new Vec3(0.9, 0.5, 0);
+		for (float yaw : new float[] {-90, 0, 90, 180}) {
+			car.setYRot(yaw);
+			for (Item part : List.of(ModItems.CAR_BODY.get(), ModItems.CAR_HOOD.get(), ModItems.CAR_TRUNK.get())) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+				if (!car.hasHood()) {
+					clickCar(car, player, new Vec3(3, 0, 1.4), hoodSide);
+				}
+				clickCar(car, player, new Vec3(3, 0, -1.5), trunkSide);
+				helper.assertTrue(!car.isHoodOpen() && !car.isTrunkOpen(), "missing lids must not open");
+				// Деталь в руке, которой ещё нет, ставится, а не открывает соседнюю крышку.
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+				clickCar(car, player, new Vec3(3, 0, 1.4), hoodSide);
+				helper.assertTrue(player.getMainHandItem().isEmpty() && !car.isHoodOpen(), part + " must be mounted closed");
+				if (part == ModItems.CAR_HOOD.get()) {
+					clickCar(car, player, new Vec3(3, 0, 1.4), hoodSide);
+					helper.assertTrue(car.isHoodOpen(), "hood must open without the trunk");
+					clickCar(car, player, new Vec3(3, 0, 1.4), hoodSide);
+				}
+			}
+			clickCar(car, player, new Vec3(3, 0, 0), door);
+			helper.assertTrue(!car.isHoodOpen() && !car.isTrunkOpen(), "door must not open lids");
+
+			// Спереди сверху: рамка машины выше капота, но взгляд упирается в капот. Поверх капота в салон – ничего.
+			Vec3 front = new Vec3(0, 0, 3.5);
+			clickCar(car, player, front, new Vec3(0, 1.2, 0));
+			helper.assertTrue(!car.isHoodOpen(), "looking over the hood must not open it");
+			clickCar(car, player, front, new Vec3(0, 0.72, 1.4));
+			helper.assertTrue(car.isHoodOpen() && !car.isTrunkOpen(), "only the hood must open, yaw " + yaw);
+			// Открытая крышка стоит на пути взгляда, клик по ней закрывает её. Предмет в руке не мешает и не тратится.
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_HOOD.get()));
+			clickCar(car, player, front, new Vec3(0, 1.2, 0));
+			helper.assertTrue(!car.isHoodOpen() && player.getMainHandItem().getCount() == 1, "click on the open hood must close it");
+			player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+
+			clickCar(car, player, new Vec3(0, 0, -3.5), new Vec3(0, 0.72, -1.5));
+			helper.assertTrue(car.isTrunkOpen() && !car.isHoodOpen(), "only the trunk must open, yaw " + yaw);
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.isTrunkOpen() && !loaded.isHoodOpen(), "open trunk must survive saving");
+			clickCar(car, player, new Vec3(3, 0, 1.4), hoodSide);
+			helper.assertTrue(car.isTrunkOpen() && car.isHoodOpen(), "both lids can be open");
+
+			// Снятые крышки забывают, что были открыты: цикл ставит их заново закрытыми.
+			for (int hit = 0; hit < 3; hit++) {
+				car.hurt(player.damageSources().playerAttack(player), 4);
+			}
+			helper.assertTrue(!car.hasBody() && !car.isHoodOpen() && !car.isTrunkOpen() && !car.isRemoved(), "three hits must leave the bottom");
+			entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+		}
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Правый клик, как у настоящего игрока: точка на рамке машины и два вызова по очереди. Обе точки в осях машины. */
+	private static void clickCar(CarEntity car, ServerPlayer player, Vec3 stand, Vec3 target) {
+		float back = -car.getYRot() * Mth.DEG_TO_RAD;
+		player.setPos(car.position().add(stand.yRot(back)));
+		Vec3 eye = player.getEyePosition();
+		Vec3 look = car.position().add(target.yRot(back)).subtract(eye).normalize().scale(10);
+		Vec3 hit = car.getBoundingBox().clip(eye, eye.add(look)).orElseThrow();
+		if (!car.interactAt(player, hit.subtract(car.position()), InteractionHand.MAIN_HAND).consumesAction()) {
+			car.interact(player, InteractionHand.MAIN_HAND);
+		}
 	}
 
 	/** Машина после сохранения и загрузки та же. */

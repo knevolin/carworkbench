@@ -32,13 +32,23 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 			CarModel.BODY.render(poseStack.last(), buffer, light);
 		}
 		if (car.hasHood()) {
-			CarModel.HOOD.render(poseStack.last(), buffer, light);
+			lid(CarModel.HOOD, CarModel.HOOD_HINGE_Z, -60 * car.hoodSwing.get(partialTick), poseStack, buffer, light);
 		}
 		if (car.hasTrunk()) {
-			CarModel.TRUNK.render(poseStack.last(), buffer, light);
+			lid(CarModel.TRUNK, CarModel.TRUNK_HINGE_Z, 70 * car.trunkSwing.get(partialTick), poseStack, buffer, light);
 		}
 		poseStack.popPose();
 		super.render(car, yaw, partialTick, poseStack, buffers, light);
+	}
+
+	/** Крышка, повёрнутая вокруг петли на столько градусов. */
+	private static void lid(CarModel model, float hingeZ, float angle, PoseStack poseStack, VertexConsumer buffer, int light) {
+		poseStack.pushPose();
+		poseStack.translate(0, CarModel.HINGE_Y, hingeZ);
+		poseStack.mulPose(Axis.XP.rotationDegrees(angle));
+		poseStack.translate(0, -CarModel.HINGE_Y, -hingeZ);
+		model.render(poseStack.last(), buffer, light);
+		poseStack.popPose();
 	}
 
 	@Override

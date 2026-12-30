@@ -25,6 +25,8 @@ final class CarModel {
 
 	static final CarModel BOTTOM = bottom();
 	static final CarModel BODY = body();
+	/** Петли крышек у салона: высота и место по длине. */
+	static final float HINGE_Y = 0.9F, HOOD_HINGE_Z = 0.78F, TRUNK_HINGE_Z = -1.12F;
 	static final CarModel HOOD = lid(0.78F, 1.94F, 0.78F, 1.84F);
 	static final CarModel TRUNK = lid(-1.94F, -1.12F, -1.86F, -1.12F);
 
