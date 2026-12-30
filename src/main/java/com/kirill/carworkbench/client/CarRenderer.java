@@ -31,6 +31,9 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 		if (car.hasAxles()) {
 			CarModel.AXLES.render(poseStack.last(), buffer, light);
 		}
+		if (car.hasEngine()) {
+			CarModel.ENGINE.render(poseStack.last(), buffer, light);
+		}
 		for (int wheel = 0; wheel < CarEntity.WHEELS_COUNT; wheel++) {
 			if (car.hasWheel(wheel)) {
 				CarModel.WHEELS[wheel].render(poseStack.last(), buffer, light);

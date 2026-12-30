@@ -17,7 +17,7 @@ import org.joml.Vector3f;
  */
 final class CarModel {
 	private static final int SILVER = 0, LIGHT = 1, DARK = 2, STEEL = 3, STEEL_DARK = 4, BLACK = 5, CHROME = 6, HEADLIGHT = 7;
-	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11;
+	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11, RED = 12;
 	/** Плиток в ряду текстуры. */
 	private static final int TILES = 4;
 
@@ -28,6 +28,7 @@ final class CarModel {
 	static final CarModel AXLES = axles();
 	/** Номера колёс те же, что в CarEntity. */
 	static final CarModel[] WHEELS = {wheel(0), wheel(1), wheel(2), wheel(3)};
+	static final CarModel ENGINE = engine();
 	static final CarModel BODY = body();
 	/** Петли крышек у салона: высота и место по длине. */
 	static final float HINGE_Y = 0.9F, HOOD_HINGE_Z = 0.78F, TRUNK_HINGE_Z = -1.12F;
@@ -78,6 +79,22 @@ final class CarModel {
 			m.sides(BLACK, 0.76F, 0.85F, 0.36F, 0.58F, z - 0.11F, z + 0.11F);
 			m.sides(CHROME, 0.85F, 0.88F, 0.42F, 0.52F, z - 0.05F, z + 0.05F);
 		}
+		return m;
+	}
+
+	/** Двигатель над передней осью, как на картинке предмета: блок, красная крышка, три цилиндра и вентилятор к решётке. Не выше закрытого капота. */
+	private static CarModel engine() {
+		CarModel m = new CarModel();
+		m.box(DARK, -0.17F, 0.17F, 0.425F, 0.48F, 0.96F, 1.54F);
+		m.box(STEEL, -0.22F, 0.22F, 0.48F, 0.68F, 0.92F, 1.58F);
+		m.sides(SILVER, 0.22F, 0.29F, 0.58F, 0.64F, 0.98F, 1.52F);
+		m.box(RED, -0.19F, 0.19F, 0.68F, 0.74F, 0.95F, 1.55F);
+		for (float z : new float[] {1.05F, 1.25F, 1.45F}) {
+			m.box(LIGHT, -0.08F, 0.08F, 0.74F, 0.81F, z - 0.06F, z + 0.06F);
+		}
+		m.box(STEEL_DARK, -0.04F, 0.04F, 0.58F, 0.66F, 1.58F, 1.62F);
+		m.box(BLACK, -0.20F, 0.20F, 0.59F, 0.65F, 1.62F, 1.65F);
+		m.box(BLACK, -0.03F, 0.03F, 0.45F, 0.79F, 1.625F, 1.655F);
 		return m;
 	}
 

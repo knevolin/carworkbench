@@ -1,22 +1,26 @@
 {
   "type": "carworkbench:car_crafting",
   "pattern": [
-    " PPP ",
-    "IRBRI",
-    "IIIII"
+    " IIII ",
+    "ICGSCI",
+    "RSCRI ",
+    " IIII "
   ],
   "key": {
-    "P": {
-      "item": "minecraft:piston"
+    "I": {
+      "tag": "forge:ingots/iron"
+    },
+    "C": {
+      "tag": "forge:ingots/copper"
+    },
+    "G": {
+      "tag": "forge:gunpowder"
+    },
+    "S": {
+      "tag": "forge:string"
     },
     "R": {
       "tag": "forge:dusts/redstone"
-    },
-    "B": {
-      "item": "minecraft:blast_furnace"
-    },
-    "I": {
-      "tag": "forge:ingots/iron"
     }
   },
   "result": {

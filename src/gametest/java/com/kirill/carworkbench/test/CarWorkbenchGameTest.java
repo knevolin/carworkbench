@@ -455,7 +455,7 @@ public final class CarWorkbenchGameTest {
 		helper.assertTrue(Integer.valueOf(3).equals(positions.remove(ModItems.CAR_AXLES.get())), "axles must fit in 3 positions");
 		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 20,
-				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40, ModItems.CAR_BOTTOM.get(), 3,
+				ModItems.ENGINE.get(), 7, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40, ModItems.CAR_BOTTOM.get(), 3,
 				ModItems.CAR_HOOD.get(), 27, ModItems.CAR_TRUNK.get(), 30)), "every part must fit as designed, got " + positions);
 		finish(helper, player);
 	}
@@ -813,6 +813,62 @@ public final class CarWorkbenchGameTest {
 			helper.assertTrue(player.getMainHandItem().getCount() == 1, "creative must keep " + part);
 		}
 		helper.assertTrue(car.hasWheel(0) && car.wheelCount() == 1, "creative must mount one wheel");
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Двигатель ставится, когда капот открыт или снят, сохраняется и снимается после капота, но раньше кузова. */
+	@GameTest(template = "empty")
+	public static void engineGoesUnderHood(GameTestHelper helper) {
+		Item engine = ModItems.ENGINE.get();
+		Item hood = ModItems.CAR_HOOD.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		Vec3 stand = new Vec3(3, 0, 1.4);
+		Vec3 hoodSide = new Vec3(0.9, 0.4, 1.4);
+		for (int round = 0; round < 3; round++) {
+			// 0: голое дно, 1: кузов без капота, 2: кузов с закрытым капотом.
+			for (Item part : List.of(ModItems.CAR_BODY.get(), hood).subList(0, round)) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+				clickCar(car, player, stand, hoodSide);
+			}
+			helper.assertTrue(car.hasBody() == round > 0 && car.hasHood() == round > 1, "round " + round + " must be prepared");
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(engine, 2));
+			if (round == 2) {
+				clickCar(car, player, new Vec3(3, 0, 0), new Vec3(0.9, 0.4, 0));
+				helper.assertTrue(!car.hasEngine() && !car.isHoodOpen(), "engine must not pass through the closed hood");
+				clickCar(car, player, stand, hoodSide);
+				helper.assertTrue(!car.hasEngine() && car.isHoodOpen() && player.getMainHandItem().getCount() == 2, "first click must only open the hood");
+			}
+			AABB box = car.getBoundingBox();
+			clickCar(car, player, stand, hoodSide);
+			helper.assertTrue(car.hasEngine() && car.isHoodOpen() == (round == 2) && player.getMainHandItem().getCount() == 1 && car.getBoundingBox().equals(box), "engine must be mounted in round " + round);
+			clickCar(car, player, stand, hoodSide);
+			helper.assertTrue(car.hasEngine() && !car.isHoodOpen() && player.getMainHandItem().getCount() == 1, "second engine must not be spent, the click closes the hood");
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.hasEngine() && loaded.hasBody() == car.hasBody(), "engine must survive saving");
+			saved.remove("Engine");
+			loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(!loaded.hasEngine() && loaded.hasBody() == car.hasBody() && loaded.hasHood() == car.hasHood(), "old cars must load without the engine");
+
+			player.getInventory().clearContent();
+			for (Item part : List.of(hood, engine, ModItems.CAR_BODY.get()).subList(round == 2 ? 0 : 1, round == 0 ? 2 : 3)) {
+				car.hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(part)), "must drop " + part + ", got " + dropsOf(helper));
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(!car.hasEngine() && !car.hasBody() && !car.isRemoved(), "only the bottom must stay");
+		}
+		player.setGameMode(GameType.CREATIVE);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(engine));
+		clickCar(car, player, stand, hoodSide);
+		helper.assertTrue(car.hasEngine() && player.getMainHandItem().getCount() == 1, "creative must keep the engine");
 		car.discard();
 		finish(helper, player);
 	}

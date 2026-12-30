@@ -139,6 +139,8 @@ public final class ClientScenario {
 			bigPart("car-hood.png", ModItems.CAR_HOOD.get(), " ".repeat(12) + " IIII       " + " I          ");
 			bigPart("car-trunk.png", ModItems.CAR_TRUNK.get(), " ".repeat(12) + "        III " + "          I ");
 			bigPart("car-axles-craft.png", ModItems.CAR_AXLES.get(), " I        I " + " IIIIIIIIII " + " I        I " + " I        I ");
+			// Раскладка со снимка экрана пользователя, один в один.
+			bigPart("engine-craft.png", ModItems.ENGINE.get(), "     IIII   " + "    ICPSCI  " + "    RSCRI   " + "     IIII   ");
 			bigPart("iron-beam.png", ModItems.IRON_BEAM.get(), " ".repeat(12) + "    III     ");
 		}
 		if (parts.contains("1") || parts.contains("window")) {
@@ -300,6 +302,15 @@ public final class ClientScenario {
 		waitFor(() -> clientCar().isHoodOpen() && clientCar().isTrunkOpen(), 10);
 		sleepTicks(20);
 		check(onClient(() -> clientCar().hoodSwing.get(1) == 1 && clientCar().trunkSwing.get(1) == 1), "lids must be fully raised");
+		// Двигатель в руке: клик по открытому капоту ставит двигатель, а капот не закрывает.
+		command("item replace entity @s weapon.mainhand with carworkbench:engine");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.ENGINE.get()), 15);
+		clickLid(center, true);
+		waitFor(() -> clientCar().hasEngine() && clientCar().isHoodOpen() && MC.player.getMainHandItem().isEmpty(), 10);
+		command("gamemode spectator");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x + 3.0, center.y + 0.6, center.z - 0.8, center.x + 1.2, center.y - 0.9, center.z));
+		sleepTicks(20);
+		screenshot("car-engine.png");
 		command("gamemode creative");
 		for (int side : new int[] {1, -1}) {
 			command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x + side * 3.6, center.y + 0.6, center.z - 2.6, center.x, center.y - 1, center.z));
@@ -314,13 +325,13 @@ public final class ClientScenario {
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
-		// Багажник, капот, кузов, четыре колеса, оси, дно.
-		for (int hit = 0; hit < 9; hit++) {
+		// Багажник, капот, двигатель, кузов, четыре колеса, оси, дно.
+		for (int hit = 0; hit < 10; hit++) {
 			int done = hit;
 			press(MC.options.keyAttack);
 			sleepTicks(10);
-			waitFor(() -> done == 8 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasBody() == done < 2
-					&& clientCar().wheelCount() == Math.max(0, Math.min(4, 6 - done)) && clientCar().hasAxles() == done < 7, 5);
+			waitFor(() -> done == 9 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasBody() == done < 3
+					&& clientCar().wheelCount() == Math.max(0, Math.min(4, 7 - done)) && clientCar().hasAxles() == done < 8, 5);
 		}
 	}
 
@@ -444,21 +455,31 @@ public final class ClientScenario {
 		sleepTicks(10);
 	}
 
-	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель. */
+	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель, C – медь, P – порох, S – нить, R – красная пыль. */
 	private static void bigPart(String screenshot, Item part, String pattern) throws Exception {
 		int iron = (int) pattern.chars().filter(symbol -> symbol == 'I').count();
 		command("clear @s");
 		command("item replace entity @s hotbar.0 with iron_ingot 64");
 		command("item replace entity @s hotbar.1 with glass_pane 4");
+		// Остального выдаём ровно столько, сколько нужно.
+		String symbols = "IGCPSR";
+		List<String> extra = List.of("copper_ingot", "gunpowder", "string", "redstone");
+		for (int i = 0; i < extra.size(); i++) {
+			char symbol = symbols.charAt(i + 2);
+			long count = pattern.chars().filter(cell -> cell == symbol).count();
+			if (count > 0) {
+				command("item replace entity @s hotbar." + (i + 2) + " with " + extra.get(i) + " " + count);
+			}
+		}
 		sleepTicks(20);
 		press(MC.options.keyUse);
 		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
 		int hotbar = CarWorkbenchMenu.INVENTORY_END;
-		for (char symbol : new char[] {'I', 'G'}) {
+		for (char symbol : symbols.toCharArray()) {
 			if (pattern.indexOf(symbol) < 0) {
 				continue;
 			}
-			int from = symbol == 'I' ? hotbar : hotbar + 1;
+			int from = hotbar + symbols.indexOf(symbol);
 			click(from, 0);
 			for (int cell = 0; cell < pattern.length(); cell++) {
 				if (pattern.charAt(cell) == symbol) {

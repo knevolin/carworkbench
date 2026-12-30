@@ -49,6 +49,7 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Boolean> HAS_AXLES = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	/** Четыре колеса в одном числе: бит с номером колеса включён, если оно стоит. */
 	private static final EntityDataAccessor<Byte> WHEELS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
+	private static final EntityDataAccessor<Boolean> HAS_ENGINE = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 
 	/** Границы отсеков по длине машины от её центра, перед в сторону плюса. */
 	private static final double HOOD_FROM = 0.72, TRUNK_TO = -1.12;
@@ -74,6 +75,7 @@ public class CarEntity extends Entity {
 		entityData.define(TRUNK_OPEN, false);
 		entityData.define(HAS_AXLES, false);
 		entityData.define(WHEELS, (byte) 0);
+		entityData.define(HAS_ENGINE, false);
 	}
 
 	public boolean hasBody() {
@@ -94,6 +96,10 @@ public class CarEntity extends Entity {
 
 	public boolean hasAxles() {
 		return entityData.get(HAS_AXLES);
+	}
+
+	public boolean hasEngine() {
+		return entityData.get(HAS_ENGINE);
 	}
 
 	public boolean hasWheel(int wheel) {
@@ -274,13 +280,17 @@ public class CarEntity extends Entity {
 		if (stack.is(ModItems.CAR_AXLES.get())) {
 			return HAS_AXLES;
 		}
+		// Закрытый капот не пускает двигатель: такой клик по капоту сначала откроет его.
+		if (stack.is(ModItems.ENGINE.get()) && (!hasHood() || isHoodOpen())) {
+			return HAS_ENGINE;
+		}
 		if (hasBody() && stack.is(ModItems.CAR_HOOD.get())) {
 			return HAS_HOOD;
 		}
 		return hasBody() && stack.is(ModItems.CAR_TRUNK.get()) ? HAS_TRUNK : null;
 	}
 
-	/** Удары снимают по одной детали: багажник, капот, кузов, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают по одной детали: багажник, капот, двигатель, кузов, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -304,6 +314,9 @@ public class CarEntity extends Entity {
 				entityData.set(HAS_HOOD, false);
 				entityData.set(HOOD_OPEN, false);
 				drop(drop, ModItems.CAR_HOOD.get());
+			} else if (hasEngine()) {
+				entityData.set(HAS_ENGINE, false);
+				drop(drop, ModItems.ENGINE.get());
 			} else if (hasBody()) {
 				setBody(false);
 				drop(drop, ModItems.CAR_BODY.get());
@@ -379,6 +392,7 @@ public class CarEntity extends Entity {
 		entityData.set(HAS_TRUNK, tag.getBoolean("Trunk"));
 		entityData.set(HAS_AXLES, tag.getBoolean("Axles"));
 		entityData.set(WHEELS, (byte) (tag.getByte("Wheels") & 15));
+		entityData.set(HAS_ENGINE, tag.getBoolean("Engine"));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
 		entityData.set(TRUNK_OPEN, tag.getBoolean("TrunkOpen"));
 	}
@@ -390,6 +404,7 @@ public class CarEntity extends Entity {
 		tag.putBoolean("Trunk", hasTrunk());
 		tag.putBoolean("Axles", hasAxles());
 		tag.putByte("Wheels", entityData.get(WHEELS));
+		tag.putBoolean("Engine", hasEngine());
 		tag.putBoolean("HoodOpen", isHoodOpen());
 		tag.putBoolean("TrunkOpen", isTrunkOpen());
 	}
