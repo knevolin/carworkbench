@@ -451,6 +451,8 @@ public final class CarWorkbenchGameTest {
 				}
 			}
 		}
+		// Оси занимают 10x4: три положения.
+		helper.assertTrue(Integer.valueOf(3).equals(positions.remove(ModItems.CAR_AXLES.get())), "axles must fit in 3 positions");
 		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 20,
 				ModItems.ENGINE.get(), 16, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40, ModItems.CAR_BOTTOM.get(), 3,
@@ -689,6 +691,56 @@ public final class CarWorkbenchGameTest {
 		if (!car.interactAt(player, hit.subtract(car.position()), InteractionHand.MAIN_HAND).consumesAction()) {
 			car.interact(player, InteractionHand.MAIN_HAND);
 		}
+	}
+
+	/** Оси с валом ставятся на голое дно или под готовую машину, сохраняются и снимаются после кузова, но раньше дна. */
+	@GameTest(template = "empty")
+	public static void axlesGoOnBottom(GameTestHelper helper) {
+		Item axles = ModItems.CAR_AXLES.get();
+		ServerPlayer player = carPlayer(helper, ItemStack.EMPTY);
+		Vec3 stand = new Vec3(3, 0, 1.4);
+		Vec3 side = new Vec3(0.9, 0.2, 1.4);
+		for (boolean bodyFirst : new boolean[] {false, true}) {
+			player.setPos(helper.absoluteVec(new Vec3(4, 2, 1)));
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_BOTTOM.get()));
+			placeCar(helper, player);
+			CarEntity car = cars(helper).get(0);
+			List<Item> parts = bodyFirst ? List.of(ModItems.CAR_BODY.get(), ModItems.CAR_HOOD.get(), axles) : List.of(axles, ModItems.CAR_BODY.get(), ModItems.CAR_HOOD.get());
+			for (Item part : parts) {
+				helper.assertTrue(!car.hasAxles() || !bodyFirst, "axles must not appear on their own");
+				AABB box = car.getBoundingBox();
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part, 2));
+				clickCar(car, player, stand, side);
+				helper.assertTrue(player.getMainHandItem().getCount() == 1, part + " must be spent");
+				if (part == axles) {
+					helper.assertTrue(car.hasAxles() && !car.isHoodOpen() && car.getBoundingBox().equals(box), "axles must be mounted and keep the box and the hood");
+					car.interact(player, InteractionHand.MAIN_HAND);
+					helper.assertTrue(player.getMainHandItem().getCount() == 1, "second axles must not be spent");
+				}
+			}
+			helper.assertTrue(car.hasAxles() && car.hasBody() && car.hasHood(), "all parts must be mounted");
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.hasAxles() && loaded.hasBody() && loaded.hasHood(), "axles must survive saving");
+			// Машина из прежней версии мода: метки осей нет, остальное на месте.
+			saved.remove("Axles");
+			loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(!loaded.hasAxles() && loaded.hasBody() && loaded.hasHood(), "old cars must load without axles");
+
+			player.getInventory().clearContent();
+			for (Item part : List.of(ModItems.CAR_HOOD.get(), ModItems.CAR_BODY.get(), axles, ModItems.CAR_BOTTOM.get())) {
+				helper.assertTrue(car.hasAxles() == (part != ModItems.CAR_BOTTOM.get()) && !car.isRemoved(), "axles must stay until the body is off");
+				car.hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(part)), "must drop " + part + ", got " + dropsOf(helper));
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(car.isRemoved(), "the last hit must remove the car");
+		}
+		finish(helper, player);
 	}
 
 	/** Машина после сохранения и загрузки та же. */

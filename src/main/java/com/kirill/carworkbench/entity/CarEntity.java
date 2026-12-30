@@ -25,7 +25,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** Машина в мире: дно, на нём кузов, на кузове капот и багажник. Пока не ездит. */
+/** Машина в мире: дно, на нём оси с валом и кузов, на кузове капот и багажник. Пока не ездит. */
 public class CarEntity extends Entity {
 	public static final float WIDTH = 2;
 	/** Не больше 4: игра ищет сущности не дальше двух блоков от их центра. */
@@ -41,6 +41,7 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Boolean> HAS_TRUNK = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HOOD_OPEN = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> TRUNK_OPEN = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Boolean> HAS_AXLES = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 
 	/** Границы отсеков по длине машины от её центра, перед в сторону плюса. */
 	private static final double HOOD_FROM = 0.72, TRUNK_TO = -1.12;
@@ -63,6 +64,7 @@ public class CarEntity extends Entity {
 		entityData.define(HAS_TRUNK, false);
 		entityData.define(HOOD_OPEN, false);
 		entityData.define(TRUNK_OPEN, false);
+		entityData.define(HAS_AXLES, false);
 	}
 
 	public boolean hasBody() {
@@ -79,6 +81,10 @@ public class CarEntity extends Entity {
 
 	public boolean hasTrunk() {
 		return entityData.get(HAS_TRUNK);
+	}
+
+	public boolean hasAxles() {
+		return entityData.get(HAS_AXLES);
 	}
 
 	public boolean isHoodOpen() {
@@ -168,7 +174,7 @@ public class CarEntity extends Entity {
 		if (part == null || entityData.get(part)) {
 			return InteractionResult.PASS;
 		}
-		// Капот и багажник не выходят за рамку кузова, место нужно только самому кузову.
+		// Остальные детали не занимают новых блоков, место нужно только самому кузову.
 		if (part == HAS_BODY && !hasRoom(true)) {
 			if (!level().isClientSide) {
 				player.displayClientMessage(Component.translatable("message.carworkbench.no_room_for_body"), true);
@@ -190,13 +196,17 @@ public class CarEntity extends Entity {
 		if (stack.is(ModItems.CAR_BODY.get())) {
 			return HAS_BODY;
 		}
+		// Оси ставятся на дно в любой момент, даже под готовый кузов.
+		if (stack.is(ModItems.CAR_AXLES.get())) {
+			return HAS_AXLES;
+		}
 		if (hasBody() && stack.is(ModItems.CAR_HOOD.get())) {
 			return HAS_HOOD;
 		}
 		return hasBody() && stack.is(ModItems.CAR_TRUNK.get()) ? HAS_TRUNK : null;
 	}
 
-	/** Удары снимают по одной детали: багажник, капот, кузов, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают по одной детали: багажник, капот, кузов, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -223,6 +233,9 @@ public class CarEntity extends Entity {
 			} else if (hasBody()) {
 				setBody(false);
 				drop(drop, ModItems.CAR_BODY.get());
+			} else if (hasAxles()) {
+				entityData.set(HAS_AXLES, false);
+				drop(drop, ModItems.CAR_AXLES.get());
 			} else {
 				drop(drop, ModItems.CAR_BOTTOM.get());
 				discard();
@@ -285,6 +298,7 @@ public class CarEntity extends Entity {
 		setBody(tag.getBoolean("Body"));
 		entityData.set(HAS_HOOD, tag.getBoolean("Hood"));
 		entityData.set(HAS_TRUNK, tag.getBoolean("Trunk"));
+		entityData.set(HAS_AXLES, tag.getBoolean("Axles"));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
 		entityData.set(TRUNK_OPEN, tag.getBoolean("TrunkOpen"));
 	}
@@ -294,6 +308,7 @@ public class CarEntity extends Entity {
 		tag.putBoolean("Body", hasBody());
 		tag.putBoolean("Hood", hasHood());
 		tag.putBoolean("Trunk", hasTrunk());
+		tag.putBoolean("Axles", hasAxles());
 		tag.putBoolean("HoodOpen", isHoodOpen());
 		tag.putBoolean("TrunkOpen", isTrunkOpen());
 	}

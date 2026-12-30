@@ -24,6 +24,7 @@ final class CarModel {
 	static final float GROUND = 0.2F;
 
 	static final CarModel BOTTOM = bottom();
+	static final CarModel AXLES = axles();
 	static final CarModel BODY = body();
 	/** Петли крышек у салона: высота и место по длине. */
 	static final float HINGE_Y = 0.9F, HOOD_HINGE_Z = 0.78F, TRUNK_HINGE_Z = -1.12F;
@@ -60,6 +61,19 @@ final class CarModel {
 		m.sides(STEEL, 0.40F, 0.56F, 0.36F, 0.42F, -1.9F, 1.9F);
 		for (float z : new float[] {-1.86F, -0.6F, 0.44F, 1.7F}) {
 			m.box(STEEL, -0.40F, 0.40F, 0.36F, 0.42F, z, z + 0.16F);
+		}
+		return m;
+	}
+
+	/** Две оси посередине вырезов под колёса и вал между ними. Лежат на балках дна, на концах осей – ступицы. */
+	private static CarModel axles() {
+		CarModel m = new CarModel();
+		m.box(SILVER, -0.04F, 0.04F, 0.43F, 0.51F, -1.25F, 1.25F);
+		for (float z : new float[] {-1.25F, 1.25F}) {
+			m.box(SILVER, -0.80F, 0.80F, 0.425F, 0.515F, z - 0.045F, z + 0.045F);
+			m.box(DARK, -0.13F, 0.13F, 0.42F, 0.60F, z - 0.13F, z + 0.13F);
+			m.sides(BLACK, 0.76F, 0.85F, 0.36F, 0.58F, z - 0.11F, z + 0.11F);
+			m.sides(CHROME, 0.85F, 0.88F, 0.42F, 0.52F, z - 0.05F, z + 0.05F);
 		}
 		return m;
 	}

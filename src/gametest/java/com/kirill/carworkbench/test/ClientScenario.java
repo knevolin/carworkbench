@@ -138,6 +138,7 @@ public final class ClientScenario {
 			bigPart("car-side.png", ModItems.CAR_SIDE.get(), "    IIIII   " + "   I  I  I  " + " IIIIIIIIII " + " I  IIII  I ");
 			bigPart("car-hood.png", ModItems.CAR_HOOD.get(), " ".repeat(12) + " IIII       " + " I          ");
 			bigPart("car-trunk.png", ModItems.CAR_TRUNK.get(), " ".repeat(12) + "        III " + "          I ");
+			bigPart("car-axles-craft.png", ModItems.CAR_AXLES.get(), " I        I " + " IIIIIIIIII " + " I        I " + " I        I ");
 			bigPart("iron-beam.png", ModItems.IRON_BEAM.get(), " ".repeat(12) + "    III     ");
 		}
 		if (parts.contains("1") || parts.contains("window")) {
@@ -230,6 +231,15 @@ public final class ClientScenario {
 		sleepTicks(5);
 		screenshot("car-bottom.png");
 
+		command("item replace entity @s weapon.mainhand with carworkbench:car_axles");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.CAR_AXLES.get()), 15);
+		target = center.add(0, 0.2, -0.9);
+		sleepTicks(5);
+		press(MC.options.keyUse);
+		waitFor(() -> clientCar().hasAxles() && MC.player.getMainHandItem().isEmpty(), 10);
+		sleepTicks(20);
+		screenshot("car-axles.png");
+
 		command("item replace entity @s weapon.mainhand with carworkbench:car_body");
 		waitFor(() -> MC.player.getMainHandItem().is(ModItems.CAR_BODY.get()), 15);
 		target = center.add(0, 0.2, -0.9);
@@ -291,11 +301,12 @@ public final class ClientScenario {
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
-		for (int hit = 0; hit < 4; hit++) {
+		for (int hit = 0; hit < 5; hit++) {
 			press(MC.options.keyAttack);
 			sleepTicks(20);
-			int left = 3 - hit;
-			check(onClient(() -> left == 0 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == left > 2 && clientCar().hasBody() == left > 1),
+			int left = 4 - hit;
+			check(onClient(() -> left == 0 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == left > 3
+					&& clientCar().hasBody() == left > 2 && clientCar().hasAxles() == left > 1),
 					"hit " + hit + " must take one part off");
 		}
 	}
@@ -522,9 +533,9 @@ public final class ClientScenario {
 		});
 		Thread.sleep(1000);
 		waitFor(() -> MC.getOverlay() == null, 60);
-		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
 				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
-		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Железный брус, Дно машины"), "russian part names, got " + parts);
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Оси с валом, Железный брус, Дно машины"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
 		command("setblock " + at(pos) + " carworkbench:car_workbench");

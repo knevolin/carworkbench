@@ -28,6 +28,9 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 		poseStack.translate(0, -CarModel.GROUND, 0);
 		VertexConsumer buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
 		CarModel.BOTTOM.render(poseStack.last(), buffer, light);
+		if (car.hasAxles()) {
+			CarModel.AXLES.render(poseStack.last(), buffer, light);
+		}
 		if (car.hasBody()) {
 			CarModel.BODY.render(poseStack.last(), buffer, light);
 		}

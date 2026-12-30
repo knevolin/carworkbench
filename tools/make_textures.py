@@ -228,6 +228,21 @@ def car_trunk(d):
     d.rectangle((15, 18, 16, 18), fill=(62, 66, 74))
 
 
+def car_axles(d):
+    """Оси с валом сверху, 32x32: вал вдоль машины, на концах осей ступицы."""
+    metal, light, dark, edge = (158, 164, 172), (214, 219, 226), (104, 110, 118), (52, 55, 62)
+    d.rectangle((6, 14, 25, 17), fill=metal, outline=edge)
+    d.line((7, 15, 24, 15), fill=light)
+    for x in (6, 25):
+        d.rectangle((x - 2, 5, x + 1, 26), fill=metal, outline=edge)
+        d.line((x - 1, 6, x - 1, 25), fill=light)
+        d.rectangle((x - 4, 12, x + 3, 19), fill=dark, outline=edge)
+        d.rectangle((x - 2, 14, x + 1, 17), fill=metal)
+        for y in (2, 26):
+            d.rectangle((x - 4, y, x + 3, y + 3), fill=BLACK, outline=edge)
+            d.line((x - 2, y + 1, x + 1, y + 1), fill=light)
+
+
 def car():
     """Текстура машины в мире: плитки 16x16, номера те же, что в CarModel."""
     img = Image.new("RGBA", (64, 64))
@@ -292,7 +307,7 @@ if __name__ == "__main__":
         item(part.__name__, part)
     for name in ("car_body", "car_side"):
         item(name, crown_victoria, 32)
-    for part in (car_bottom, car_hood, car_trunk):
+    for part in (car_bottom, car_hood, car_trunk, car_axles):
         item(part.__name__, part, 32)
     car()
     top()
