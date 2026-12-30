@@ -142,11 +142,9 @@ def crown_victoria(d):
         d.point((22, y), fill=chrome)
     row(10, 11, 21, chrome)
     d.point((15, 10), fill=edge)
-    # Капот, хром под окнами, багажник.
-    row(14, 1, 5, edge)
+    # Хром под окнами. Капота и багажника нет.
     row(14, 6, 22, chrome)
     row(14, 23, 25, body)
-    row(14, 26, 30, edge)
     # Корпус с чёрным молдингом, двери и ручки.
     for y, color in enumerate((light, body, body, strip, body, dark, edge), 15):
         row(y, 0, 31, color)

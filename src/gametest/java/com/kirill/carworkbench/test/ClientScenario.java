@@ -236,6 +236,14 @@ public final class ClientScenario {
 			sleepTicks(20);
 			screenshot(side > 0 ? "car-front.png" : "car-back.png");
 		}
+		// Сверху видно, что отсеки без капота и багажника открыты.
+		command("gamemode spectator");
+		for (int end : new int[] {1, -1}) {
+			command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x + end * 3.2, center.y + 1.4, center.z, center.x + end * 1.2, center.y - 1.1, center.z));
+			sleepTicks(20);
+			screenshot(end > 0 ? "car-open-east.png" : "car-open-west.png");
+		}
+		command("gamemode creative");
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
@@ -577,7 +585,8 @@ public final class ClientScenario {
 
 	private static void createWorld(String id, boolean flat) throws Exception {
 		MC.execute(() -> MC.createWorldOpenFlows().createFreshLevel(id,
-				new LevelSettings(id, GameType.CREATIVE, false, Difficulty.NORMAL, true, new GameRules(), WorldDataConfiguration.DEFAULT),
+				// Мирная сложность: иначе слизни плоского мира встают перед машиной и принимают удар на себя.
+				new LevelSettings(id, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), WorldDataConfiguration.DEFAULT),
 				new WorldOptions(42L, true, false),
 				access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(flat ? WorldPresets.FLAT : WorldPresets.NORMAL).value().createWorldDimensions()));
 		waitInWorld();

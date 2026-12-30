@@ -60,7 +60,7 @@ final class CarModel {
 		return m;
 	}
 
-	/** Седан по образцу Ford Crown Victoria. Окна пустые, как на картинке предмета. */
+	/** Седан по образцу Ford Crown Victoria. Окна пустые, как на картинке предмета. Капота и багажника нет: отсеки открыты сверху. */
 	private static CarModel body() {
 		CarModel m = new CarModel();
 		// Борта с вырезами под колёса.
@@ -78,19 +78,18 @@ final class CarModel {
 		m.sides(CHROME, 0.92F, 0.945F, 0.74F, 0.775F, -0.74F, -0.62F);
 		m.sides(CHROME, 0.92F, 0.945F, 0.74F, 0.775F, -0.12F, 0);
 		m.sides(SILVER, 0.90F, 1.0F, 0.90F, 1.0F, 0.56F, 0.66F);
-		// Перед и зад.
+		// Перед и зад. Грани внутри отсеков не должны совпадать, иначе они мерцают.
 		for (int end : new int[] {1, -1}) {
 			m.box(SILVER, -0.86F, 0.86F, 0.36F, 0.86F, end * 1.86F, end * 1.94F);
-			m.box(DARK, -0.93F, 0.93F, 0.32F, 0.47F, end * 1.86F, end * 1.98F);
+			m.box(DARK, -0.93F, 0.93F, 0.32F, 0.47F, end * 1.87F, end * 1.98F);
 			m.decal(PLATE, 0.2F, 0.34F, 0.45F, end * 1.985F);
 		}
 		m.sides(HEADLIGHT, 0.48F, 0.86F, 0.60F, 0.78F, 1.94F, 1.955F);
-		m.sides(AMBER, 0.86F, 0.93F, 0.60F, 0.78F, 1.80F, 1.955F);
+		m.sides(AMBER, 0.87F, 0.93F, 0.60F, 0.78F, 1.80F, 1.955F);
 		m.decal(GRILLE, 0.42F, 0.58F, 0.80F, 1.95F);
-		m.sides(TAILLIGHT, 0.46F, 0.93F, 0.58F, 0.78F, -1.955F, -1.80F);
-		// Капот, багажник, перегородки.
-		m.frustum(LIGHT, 0.86F, 0.92F, new float[] {-0.92F, 0.92F, 0.78F, 1.94F}, new float[] {-0.84F, 0.84F, 0.78F, 1.84F});
-		m.frustum(LIGHT, 0.86F, 0.92F, new float[] {-0.92F, 0.92F, -1.94F, -1.12F}, new float[] {-0.84F, 0.84F, -1.86F, -1.12F});
+		m.sides(TAILLIGHT, 0.46F, 0.93F, 0.58F, 0.78F, -1.955F, -1.87F);
+		m.sides(TAILLIGHT, 0.87F, 0.93F, 0.58F, 0.78F, -1.87F, -1.80F);
+		// Перегородки салона.
 		m.box(BLACK, -0.86F, 0.86F, 0.44F, 0.91F, 0.66F, 0.80F);
 		m.box(DARK, -0.86F, 0.86F, 0.44F, 0.91F, -1.16F, -1.10F);
 		// Хром под окнами, крыша и стойки: задняя толстая.
