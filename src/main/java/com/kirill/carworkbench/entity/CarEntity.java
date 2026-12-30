@@ -25,13 +25,18 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** Машина в мире: дно, на нём оси с валом и кузов, на кузове капот и багажник. Пока не ездит. */
+/** Машина в мире: дно, на нём оси с колёсами и кузов, на кузове капот и багажник. Пока не ездит. */
 public class CarEntity extends Entity {
 	public static final float WIDTH = 2;
 	/** Не больше 4: игра ищет сущности не дальше двух блоков от их центра. */
 	public static final float LENGTH = 4;
 	public static final float BOTTOM_HEIGHT = 0.25F;
 	public static final float BODY_HEIGHT = 1.3F;
+	public static final int WHEELS_COUNT = 4;
+	/** На столько машина поднимается, когда стоят все колёса. */
+	public static final float WHEELS_LIFT = 0.11F;
+	/** Ступицы: расстояние от середины машины вбок и вдоль. */
+	private static final float HUB_X = 0.76F, HUB_Z = 1.25F;
 	/** Столько же урона выдерживает лодка. */
 	private static final float STRENGTH = 4;
 
@@ -42,14 +47,17 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Boolean> HOOD_OPEN = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> TRUNK_OPEN = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HAS_AXLES = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
+	/** Четыре колеса в одном числе: бит с номером колеса включён, если оно стоит. */
+	private static final EntityDataAccessor<Byte> WHEELS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
 
 	/** Границы отсеков по длине машины от её центра, перед в сторону плюса. */
 	private static final double HOOD_FROM = 0.72, TRUNK_TO = -1.12;
 	private static final double LID_HEIGHT = 0.74, OPEN_LID_HEIGHT = 1.75;
 
-	/** Плавное движение крышек. Нужно только для отрисовки, поэтому считается у каждого игрока отдельно. */
+	/** Плавное движение крышек и подъём на колёса. Нужно только для отрисовки, поэтому считается у каждого игрока отдельно. */
 	public final Swing hoodSwing = new Swing();
 	public final Swing trunkSwing = new Swing();
+	public final Swing liftSwing = new Swing();
 
 	private float damage;
 
@@ -65,6 +73,7 @@ public class CarEntity extends Entity {
 		entityData.define(HOOD_OPEN, false);
 		entityData.define(TRUNK_OPEN, false);
 		entityData.define(HAS_AXLES, false);
+		entityData.define(WHEELS, (byte) 0);
 	}
 
 	public boolean hasBody() {
@@ -87,6 +96,33 @@ public class CarEntity extends Entity {
 		return entityData.get(HAS_AXLES);
 	}
 
+	public boolean hasWheel(int wheel) {
+		return (entityData.get(WHEELS) >> wheel & 1) != 0;
+	}
+
+	private void setWheel(int wheel, boolean present) {
+		int bit = 1 << wheel;
+		entityData.set(WHEELS, (byte) (present ? entityData.get(WHEELS) | bit : entityData.get(WHEELS) & ~bit));
+	}
+
+	public int wheelCount() {
+		return Integer.bitCount(entityData.get(WHEELS));
+	}
+
+	/** Колёса 0 и 1 передние, 2 и 3 задние. */
+	public static float wheelX(int wheel) {
+		return wheel % 2 == 0 ? -HUB_X : HUB_X;
+	}
+
+	public static float wheelZ(int wheel) {
+		return wheel < 2 ? HUB_Z : -HUB_Z;
+	}
+
+	/** На трёх колёсах машина ещё лежит, на четырёх стоит. */
+	private boolean isRaised() {
+		return wheelCount() == WHEELS_COUNT;
+	}
+
 	public boolean isHoodOpen() {
 		return entityData.get(HOOD_OPEN);
 	}
@@ -98,7 +134,7 @@ public class CarEntity extends Entity {
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
 		super.onSyncedDataUpdated(key);
-		if (HAS_BODY.equals(key)) {
+		if (HAS_BODY.equals(key) || WHEELS.equals(key)) {
 			setBoundingBox(makeBoundingBox());
 		}
 	}
@@ -111,27 +147,36 @@ public class CarEntity extends Entity {
 
 	@Override
 	protected AABB makeBoundingBox() {
-		return box(hasBody());
+		return box(hasBody(), isRaised());
 	}
 
 	/** Обычная рамка сущности квадратная, а машина длинная, поэтому считаем рамку по направлению. */
-	private AABB box(boolean body) {
+	private AABB box(boolean body, boolean raised) {
 		boolean alongX = Direction.fromYRot(getYRot()).getAxis() == Direction.Axis.X;
 		double x = (alongX ? LENGTH : WIDTH) / 2;
 		double z = (alongX ? WIDTH : LENGTH) / 2;
-		return new AABB(getX() - x, getY(), getZ() - z, getX() + x, getY() + (body ? BODY_HEIGHT : BOTTOM_HEIGHT), getZ() + z);
+		double height = (body ? BODY_HEIGHT : BOTTOM_HEIGHT) + (raised ? WHEELS_LIFT : 0);
+		return new AABB(getX() - x, getY(), getZ() - z, getX() + x, getY() + height, getZ() + z);
 	}
 
 	/** Нет ни блоков, ни живых существ, ни другой машины. */
 	public boolean hasRoom(boolean body) {
-		AABB box = box(body).deflate(1.0E-4);
+		return hasRoom(body, isRaised());
+	}
+
+	private boolean hasRoom(boolean body, boolean raised) {
+		AABB box = box(body, raised).deflate(1.0E-4);
 		return level().noCollision(this, box) && level().getEntities(this, box, entity -> entity instanceof LivingEntity && !entity.isSpectator()).isEmpty();
 	}
 
 	/** Игра вызывает этот метод раньше interact и сообщает точку клика. Клик по крышке открывает или закрывает её. */
 	@Override
 	public InteractionResult interactAt(Player player, Vec3 hit, InteractionHand hand) {
-		EntityDataAccessor<Boolean> part = partFor(player.getItemInHand(hand));
+		ItemStack stack = player.getItemInHand(hand);
+		if (stack.is(ModItems.WHEEL.get()) && hasAxles() && !isRaised()) {
+			return mountWheel(player, stack, hit);
+		}
+		EntityDataAccessor<Boolean> part = partFor(stack);
 		if (part != null && !entityData.get(part)) {
 			// В руке деталь, которой ещё нет: её поставит interact.
 			return InteractionResult.PASS;
@@ -148,14 +193,43 @@ public class CarEntity extends Entity {
 		return InteractionResult.sidedSuccess(level().isClientSide);
 	}
 
+	/** Ставит колесо на свободную ступицу, ближайшую к точке клика. */
+	private InteractionResult mountWheel(Player player, ItemStack stack, Vec3 hit) {
+		if (wheelCount() == WHEELS_COUNT - 1 && !hasRoom(hasBody(), true)) {
+			if (!level().isClientSide) {
+				player.displayClientMessage(Component.translatable("message.carworkbench.no_room_to_rise"), true);
+			}
+			return InteractionResult.FAIL;
+		}
+		if (!level().isClientSide) {
+			Vec3 point = hit.yRot(getYRot() * Mth.DEG_TO_RAD);
+			int nearest = -1;
+			double best = Double.POSITIVE_INFINITY;
+			for (int wheel = 0; wheel < WHEELS_COUNT; wheel++) {
+				double distance = Mth.square(point.x - wheelX(wheel)) + Mth.square(point.z - wheelZ(wheel));
+				if (!hasWheel(wheel) && distance < best) {
+					nearest = wheel;
+					best = distance;
+				}
+			}
+			setWheel(nearest, true);
+			playSound(SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
+			if (!player.getAbilities().instabuild) {
+				stack.shrink(1);
+			}
+		}
+		return InteractionResult.sidedSuccess(level().isClientSide);
+	}
+
 	/** Рамка машины – один большой ящик, поэтому продолжаем взгляд внутрь неё и смотрим, что на пути первым: капот, багажник или салон. */
 	private EntityDataAccessor<Boolean> lidAt(Vec3 eye, Vec3 hit) {
 		float yaw = getYRot() * Mth.DEG_TO_RAD;
 		Vec3 from = eye.subtract(position()).yRot(yaw);
 		Vec3 to = from.add(hit.subtract(eye).normalize().scale(10).yRot(yaw));
-		double hood = distance(from, to, HOOD_FROM, LENGTH / 2, isHoodOpen() ? OPEN_LID_HEIGHT : LID_HEIGHT);
-		double trunk = distance(from, to, -LENGTH / 2, TRUNK_TO, isTrunkOpen() ? OPEN_LID_HEIGHT : LID_HEIGHT);
-		double cabin = distance(from, to, TRUNK_TO, HOOD_FROM, BODY_HEIGHT);
+		double lift = isRaised() ? WHEELS_LIFT : 0;
+		double hood = distance(from, to, HOOD_FROM, LENGTH / 2, lift + (isHoodOpen() ? OPEN_LID_HEIGHT : LID_HEIGHT));
+		double trunk = distance(from, to, -LENGTH / 2, TRUNK_TO, lift + (isTrunkOpen() ? OPEN_LID_HEIGHT : LID_HEIGHT));
+		double cabin = distance(from, to, TRUNK_TO, HOOD_FROM, lift + BODY_HEIGHT);
 		if (hasHood() && hood < cabin && hood < trunk) {
 			return HOOD_OPEN;
 		}
@@ -206,7 +280,7 @@ public class CarEntity extends Entity {
 		return hasBody() && stack.is(ModItems.CAR_TRUNK.get()) ? HAS_TRUNK : null;
 	}
 
-	/** Удары снимают по одной детали: багажник, капот, кузов, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают по одной детали: багажник, капот, кузов, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -233,6 +307,10 @@ public class CarEntity extends Entity {
 			} else if (hasBody()) {
 				setBody(false);
 				drop(drop, ModItems.CAR_BODY.get());
+			} else if (wheelCount() > 0) {
+				// Старший включённый бит – последнее из стоящих колёс.
+				setWheel(31 - Integer.numberOfLeadingZeros(entityData.get(WHEELS)), false);
+				drop(drop, ModItems.WHEEL.get());
 			} else if (hasAxles()) {
 				entityData.set(HAS_AXLES, false);
 				drop(drop, ModItems.CAR_AXLES.get());
@@ -258,6 +336,7 @@ public class CarEntity extends Entity {
 		if (level().isClientSide) {
 			hoodSwing.tick(isHoodOpen(), tickCount <= 1);
 			trunkSwing.tick(isTrunkOpen(), tickCount <= 1);
+			liftSwing.tick(isRaised(), tickCount <= 1);
 		}
 		// Только падение: вбок машина пока не движется.
 		setDeltaMovement(0, getDeltaMovement().y - 0.04, 0);
@@ -299,6 +378,7 @@ public class CarEntity extends Entity {
 		entityData.set(HAS_HOOD, tag.getBoolean("Hood"));
 		entityData.set(HAS_TRUNK, tag.getBoolean("Trunk"));
 		entityData.set(HAS_AXLES, tag.getBoolean("Axles"));
+		entityData.set(WHEELS, (byte) (tag.getByte("Wheels") & 15));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
 		entityData.set(TRUNK_OPEN, tag.getBoolean("TrunkOpen"));
 	}
@@ -309,11 +389,12 @@ public class CarEntity extends Entity {
 		tag.putBoolean("Hood", hasHood());
 		tag.putBoolean("Trunk", hasTrunk());
 		tag.putBoolean("Axles", hasAxles());
+		tag.putByte("Wheels", entityData.get(WHEELS));
 		tag.putBoolean("HoodOpen", isHoodOpen());
 		tag.putBoolean("TrunkOpen", isTrunkOpen());
 	}
 
-	/** Положение крышки: 0 закрыта, 1 открыта. Полный ход занимает полсекунды. */
+	/** Плавное значение от 0 до 1: крышка закрыта или открыта, машина лежит или поднята. Полный ход занимает полсекунды. */
 	public static final class Swing {
 		private float previous;
 		private float current;

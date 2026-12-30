@@ -743,6 +743,87 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Колесо встаёт на ступицу, ближайшую к клику. На четырёх колёсах машина поднимается. */
+	@GameTest(template = "empty")
+	public static void wheelsGoOnAxles(GameTestHelper helper) {
+		Item wheelItem = ModItems.WHEEL.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		for (float yaw : new float[] {-90, 0, 90, 180}) {
+			car.setYRot(yaw);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(wheelItem, 6));
+			clickWheel(car, player, 0);
+			helper.assertTrue(car.wheelCount() == 0 && player.getMainHandItem().getCount() == 6, "wheels need axles");
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_AXLES.get()));
+			clickWheel(car, player, 0);
+
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(wheelItem, 6));
+			int done = 0;
+			for (int wheel : new int[] {2, 1, 3}) {
+				clickWheel(car, player, wheel);
+				done++;
+				helper.assertTrue(car.hasWheel(wheel) && car.wheelCount() == done && player.getMainHandItem().getCount() == 6 - done, "wheel " + wheel + " must go to its hub, yaw " + yaw);
+			}
+			helper.assertTrue(Math.abs(car.getBoundingBox().getYsize() - CarEntity.BOTTOM_HEIGHT) < 1.0E-4, "three wheels must not raise the car");
+			// Игрок стоит на машине: поднимать её некуда.
+			clickCar(car, player, new Vec3(0, CarEntity.BOTTOM_HEIGHT, 0), new Vec3(-0.76, 0.2, 1.25));
+			helper.assertTrue(car.wheelCount() == 3 && player.getMainHandItem().getCount() == 3, "car must not rise into the player");
+			// Клик у занятой ступицы отдаёт колесо единственной свободной.
+			clickWheel(car, player, 3);
+			helper.assertTrue(car.hasWheel(0) && car.wheelCount() == 4 && player.getMainHandItem().getCount() == 2, "last wheel must go to the free hub");
+			helper.assertTrue(Math.abs(car.getBoundingBox().getYsize() - CarEntity.BOTTOM_HEIGHT - CarEntity.WHEELS_LIFT) < 1.0E-4, "four wheels must raise the car");
+			clickWheel(car, player, 0);
+			helper.assertTrue(player.getMainHandItem().getCount() == 2, "fifth wheel must not be spent");
+
+			for (Item part : List.of(ModItems.CAR_BODY.get(), ModItems.CAR_HOOD.get())) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+				clickWheel(car, player, 1);
+			}
+			helper.assertTrue(Math.abs(car.getBoundingBox().getYsize() - CarEntity.BODY_HEIGHT - CarEntity.WHEELS_LIFT) < 1.0E-4, "raised car must be taller with the body");
+			clickCar(car, player, new Vec3(3, 0, 0), new Vec3(0.9, 0.5, 0));
+			helper.assertTrue(!car.isHoodOpen(), "door must not open the hood");
+			clickCar(car, player, new Vec3(0, 0, 3.5), new Vec3(0, 0.72 + CarEntity.WHEELS_LIFT, 1.4));
+			helper.assertTrue(car.isHoodOpen(), "hood must open on wheels");
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.wheelCount() == 4 && loaded.getBoundingBox().equals(car.getBoundingBox()), "wheels must survive saving");
+			saved.remove("Wheels");
+			loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.wheelCount() == 0 && loaded.hasAxles() && loaded.hasBody(), "old cars must load without wheels");
+
+			player.getInventory().clearContent();
+			for (Item part : List.of(ModItems.CAR_HOOD.get(), ModItems.CAR_BODY.get(), wheelItem, wheelItem, wheelItem, wheelItem, ModItems.CAR_AXLES.get())) {
+				car.hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(part)), "must drop " + part + ", got " + dropsOf(helper));
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(car.wheelCount() == 0 && !car.hasAxles() && !car.isRemoved(), "only the bottom must stay");
+		}
+
+		// Творческий режим не тратит колёса.
+		player.setGameMode(GameType.CREATIVE);
+		for (Item part : List.of(ModItems.CAR_AXLES.get(), wheelItem)) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+			clickWheel(car, player, 0);
+			helper.assertTrue(player.getMainHandItem().getCount() == 1, "creative must keep " + part);
+		}
+		helper.assertTrue(car.hasWheel(0) && car.wheelCount() == 1, "creative must mount one wheel");
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Клик по колесу или его ступице сбоку машины. */
+	private static void clickWheel(CarEntity car, ServerPlayer player, int wheel) {
+		float x = Math.signum(CarEntity.wheelX(wheel));
+		float z = CarEntity.wheelZ(wheel);
+		clickCar(car, player, new Vec3(x * 3, 0, z), new Vec3(x * 0.95, 0.2, z));
+	}
+
 	/** Машина после сохранения и загрузки та же. */
 	private static void checkLoaded(GameTestHelper helper, CarEntity car) {
 		CompoundTag saved = new CompoundTag();

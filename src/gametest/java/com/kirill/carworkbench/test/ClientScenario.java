@@ -240,6 +240,19 @@ public final class ClientScenario {
 		sleepTicks(20);
 		screenshot("car-axles.png");
 
+		// Четыре колеса четырьмя кликами с одного места: каждое встаёт на свободную ступицу.
+		command("item replace entity @s weapon.mainhand with carworkbench:wheel 4");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.WHEEL.get()), 15);
+		for (int count = 1; count <= 4; count++) {
+			int wheels = count;
+			sleepTicks(5);
+			press(MC.options.keyUse);
+			waitFor(() -> clientCar().wheelCount() == wheels && MC.player.getMainHandItem().getCount() == 4 - wheels, 10);
+		}
+		sleepTicks(20);
+		check(onClient(() -> clientCar().liftSwing.get(1) == 1), "car must rise on four wheels");
+		screenshot("car-wheels.png");
+
 		command("item replace entity @s weapon.mainhand with carworkbench:car_body");
 		waitFor(() -> MC.player.getMainHandItem().is(ModItems.CAR_BODY.get()), 15);
 		target = center.add(0, 0.2, -0.9);
@@ -301,13 +314,13 @@ public final class ClientScenario {
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
-		for (int hit = 0; hit < 5; hit++) {
+		// Багажник, капот, кузов, четыре колеса, оси, дно.
+		for (int hit = 0; hit < 9; hit++) {
+			int done = hit;
 			press(MC.options.keyAttack);
-			sleepTicks(20);
-			int left = 4 - hit;
-			check(onClient(() -> left == 0 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == left > 3
-					&& clientCar().hasBody() == left > 2 && clientCar().hasAxles() == left > 1),
-					"hit " + hit + " must take one part off");
+			sleepTicks(10);
+			waitFor(() -> done == 8 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasBody() == done < 2
+					&& clientCar().wheelCount() == Math.max(0, Math.min(4, 6 - done)) && clientCar().hasAxles() == done < 7, 5);
 		}
 	}
 

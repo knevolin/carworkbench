@@ -14,5 +14,6 @@
   "item.carworkbench.car_bottom": "Дно машины",
   "entity.carworkbench.car": "Машина",
   "message.carworkbench.no_room_for_bottom": "Не хватает места: нужно 2×4 свободных блока. Отойдите подальше",
+  "message.carworkbench.no_room_to_rise": "Машине некуда подняться на колёса: сверху что-то мешает",
   "message.carworkbench.no_room_for_body": "Не хватает места для кузова над дном"
 }

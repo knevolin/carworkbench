@@ -3,6 +3,7 @@ package com.kirill.carworkbench.client;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.kirill.carworkbench.entity.CarEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -25,6 +26,8 @@ final class CarModel {
 
 	static final CarModel BOTTOM = bottom();
 	static final CarModel AXLES = axles();
+	/** Номера колёс те же, что в CarEntity. */
+	static final CarModel[] WHEELS = {wheel(0), wheel(1), wheel(2), wheel(3)};
 	static final CarModel BODY = body();
 	/** Петли крышек у салона: высота и место по длине. */
 	static final float HINGE_Y = 0.9F, HOOD_HINGE_Z = 0.78F, TRUNK_HINGE_Z = -1.12F;
@@ -76,6 +79,41 @@ final class CarModel {
 			m.sides(CHROME, 0.85F, 0.88F, 0.42F, 0.52F, z - 0.05F, z + 0.05F);
 		}
 		return m;
+	}
+
+	/** Круглая шина со светлым диском. Помещается в вырез борта, верх прячется за крылом. Низ на GROUND - WHEELS_LIFT: поднятая машина стоит ровно на земле. */
+	private static CarModel wheel(int wheel) {
+		CarModel m = new CarModel();
+		float side = Math.signum(CarEntity.wheelX(wheel));
+		float z = CarEntity.wheelZ(wheel);
+		float y = 0.47F;
+		m.cylinder(BLACK, side * 0.65F, side * 0.855F, y, z, y - GROUND + CarEntity.WHEELS_LIFT);
+		m.cylinder(SILVER, side * 0.64F, side * 0.865F, y, z, 0.23F);
+		return m;
+	}
+
+	/** Цилиндр поперёк машины. Граней 16, одна пара смотрит ровно вниз. */
+	private void cylinder(int tile, float x0, float x1, float y, float z, float radius) {
+		int sides = 16;
+		// Радиус до граней, а не до углов: иначе низ колеса висел бы над землёй.
+		double corner = radius / Math.cos(Math.PI / sides);
+		Vector3f[][] rings = new Vector3f[2][sides];
+		for (int i = 0; i < sides; i++) {
+			double angle = Math.PI * (2 * i + 1) / sides;
+			for (int end = 0; end < 2; end++) {
+				rings[end][i] = new Vector3f(end == 0 ? x0 : x1, y - (float) (corner * Math.cos(angle)), z + (float) (corner * Math.sin(angle)));
+			}
+		}
+		Vector3f center = new Vector3f((x0 + x1) / 2, y, z);
+		for (int i = 0; i < sides; i++) {
+			int next = (i + 1) % sides;
+			quad(tile, center, rings[0][i], rings[0][next], rings[1][next], rings[1][i]);
+		}
+		for (Vector3f[] ring : rings) {
+			for (int i = 0; i < sides; i += 2) {
+				quad(tile, center, new Vector3f(ring[0].x, y, z), ring[i], ring[i + 1], ring[(i + 2) % sides]);
+			}
+		}
 	}
 
 	/** Седан по образцу Ford Crown Victoria. Окна пустые, как на картинке предмета. Капот и багажник – отдельные детали, без них отсеки открыты сверху. */

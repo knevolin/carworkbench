@@ -25,11 +25,16 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 	public void render(CarEntity car, float yaw, float partialTick, PoseStack poseStack, MultiBufferSource buffers, int light) {
 		poseStack.pushPose();
 		poseStack.mulPose(Axis.YP.rotationDegrees(-yaw));
-		poseStack.translate(0, -CarModel.GROUND, 0);
+		poseStack.translate(0, -CarModel.GROUND + CarEntity.WHEELS_LIFT * car.liftSwing.get(partialTick), 0);
 		VertexConsumer buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
 		CarModel.BOTTOM.render(poseStack.last(), buffer, light);
 		if (car.hasAxles()) {
 			CarModel.AXLES.render(poseStack.last(), buffer, light);
+		}
+		for (int wheel = 0; wheel < CarEntity.WHEELS_COUNT; wheel++) {
+			if (car.hasWheel(wheel)) {
+				CarModel.WHEELS[wheel].render(poseStack.last(), buffer, light);
+			}
 		}
 		if (car.hasBody()) {
 			CarModel.BODY.render(poseStack.last(), buffer, light);
