@@ -454,7 +454,8 @@ public final class CarWorkbenchGameTest {
 		// Оси занимают 10x4: три положения.
 		helper.assertTrue(Integer.valueOf(3).equals(positions.remove(ModItems.CAR_AXLES.get())), "axles must fit in 3 positions");
 		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
-		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 20,
+		// У сиденья тоже два: 3x3 с шерстью (20 положений) и 2x4 из кожи и самородков (11 положений).
+		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 31,
 				ModItems.ENGINE.get(), 7, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40, ModItems.CAR_BOTTOM.get(), 3,
 				ModItems.CAR_HOOD.get(), 27, ModItems.CAR_TRUNK.get(), 30)), "every part must fit as designed, got " + positions);
 		finish(helper, player);
@@ -871,6 +872,133 @@ public final class CarWorkbenchGameTest {
 		helper.assertTrue(car.hasEngine() && player.getMainHandItem().getCount() == 1, "creative must keep the engine");
 		car.discard();
 		finish(helper, player);
+	}
+
+	/** Сиденье встаёт на свободное место, ближайшее к клику, до и после кузова. Сохраняется и снимается после кузова, но раньше колёс. */
+	@GameTest(template = "empty")
+	public static void seatsGoInCabin(GameTestHelper helper) {
+		Item seatItem = ModItems.SEAT.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		for (float yaw : new float[] {-90, 0, 90, 180}) {
+			for (boolean bodyFirst : new boolean[] {false, true}) {
+				String where = ", yaw " + yaw + ", body first " + bodyFirst;
+				car.setYRot(yaw);
+				List<Item> before = bodyFirst ? List.of(ModItems.CAR_AXLES.get(), ModItems.WHEEL.get(), ModItems.CAR_BODY.get(), ModItems.CAR_HOOD.get()) : List.of(ModItems.CAR_AXLES.get(), ModItems.WHEEL.get());
+				for (Item part : before) {
+					player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+					clickWheel(car, player, 0);
+				}
+				helper.assertTrue(car.wheelCount() == 1 && car.hasHood() == bodyFirst && car.seatCount() == 0, "car must be prepared" + where);
+				AABB box = car.getBoundingBox();
+
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(seatItem, 6));
+				int done = 0;
+				for (int seat : new int[] {2, 1, 3}) {
+					clickSeat(car, player, seat);
+					done++;
+					helper.assertTrue(car.hasSeat(seat) && car.seatCount() == done && player.getMainHandItem().getCount() == 6 - done, "seat " + seat + " must go to its place" + where);
+				}
+				// Клик у занятого места отдаёт сиденье единственному свободному.
+				clickSeat(car, player, 3);
+				helper.assertTrue(car.hasSeat(0) && car.seatCount() == 4 && player.getMainHandItem().getCount() == 2, "last seat must go to the free place" + where);
+				clickSeat(car, player, 0);
+				helper.assertTrue(car.seatCount() == 4 && player.getMainHandItem().getCount() == 2, "fifth seat must not be spent" + where);
+				helper.assertTrue(car.getBoundingBox().equals(box) && car.wheelCount() == 1 && !car.isHoodOpen(), "seats must not change the rest of the car" + where);
+				if (bodyFirst) {
+					clickCar(car, player, new Vec3(3, 0, 1.4), new Vec3(0.9, 0.4, 1.4));
+					helper.assertTrue(car.isHoodOpen() && player.getMainHandItem().getCount() == 2, "with all seats mounted the click must open the hood" + where);
+				}
+
+				CompoundTag saved = new CompoundTag();
+				helper.assertTrue(car.save(saved), "car must be saved");
+				CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+				loaded.load(saved);
+				helper.assertTrue(loaded.seatCount() == 4 && loaded.wheelCount() == 1, "seats must survive saving" + where);
+				saved.remove("Seats");
+				loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+				loaded.load(saved);
+				helper.assertTrue(loaded.seatCount() == 0 && loaded.wheelCount() == 1 && loaded.hasBody() == bodyFirst, "old cars must load without seats" + where);
+
+				player.getInventory().clearContent();
+				List<Item> parts = List.of(ModItems.CAR_HOOD.get(), ModItems.CAR_BODY.get(), seatItem, seatItem, seatItem, seatItem, ModItems.WHEEL.get(), ModItems.CAR_AXLES.get());
+				for (Item part : parts.subList(bodyFirst ? 0 : 2, parts.size())) {
+					car.hurt(player.damageSources().playerAttack(player), 4);
+					helper.assertTrue(dropsOf(helper).equals(List.of(part)), "must drop " + part + ", got " + dropsOf(helper) + where);
+					entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+				}
+				helper.assertTrue(car.seatCount() == 0 && !car.hasAxles() && !car.isRemoved(), "only the bottom must stay" + where);
+			}
+		}
+
+		// Сиденью не нужны ни оси, ни кузов. Творческий режим его не тратит.
+		player.setGameMode(GameType.CREATIVE);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(seatItem));
+		clickSeat(car, player, 1);
+		helper.assertTrue(car.hasSeat(1) && car.seatCount() == 1 && player.getMainHandItem().getCount() == 1, "creative must mount and keep the seat");
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Руль один, ставится до и после кузова, крышки при этом не трогает. Сохраняется и снимается после кузова, но раньше сидений. */
+	@GameTest(template = "empty")
+	public static void steeringWheelGoesInCabin(GameTestHelper helper) {
+		Item steering = ModItems.STEERING_WHEEL.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		Vec3 stand = new Vec3(3, 0, 1.4);
+		Vec3 hoodSide = new Vec3(0.9, 0.4, 1.4);
+		for (boolean bodyFirst : new boolean[] {false, true}) {
+			String where = ", body first " + bodyFirst;
+			for (Item part : List.of(ModItems.SEAT.get(), ModItems.CAR_BODY.get(), ModItems.CAR_HOOD.get()).subList(0, bodyFirst ? 3 : 1)) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+				clickSeat(car, player, 1);
+			}
+			helper.assertTrue(car.seatCount() == 1 && car.hasHood() == bodyFirst && !car.hasSteeringWheel(), "car must be prepared" + where);
+			AABB box = car.getBoundingBox();
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(steering, 2));
+			clickCar(car, player, stand, hoodSide);
+			helper.assertTrue(car.hasSteeringWheel() && !car.isHoodOpen() && player.getMainHandItem().getCount() == 1 && car.getBoundingBox().equals(box), "steering wheel must be mounted" + where);
+			clickSeat(car, player, 1);
+			helper.assertTrue(player.getMainHandItem().getCount() == 1, "second steering wheel must not be spent" + where);
+			if (bodyFirst) {
+				clickCar(car, player, stand, hoodSide);
+				helper.assertTrue(car.isHoodOpen() && player.getMainHandItem().getCount() == 1, "with the wheel mounted the click must open the hood");
+			}
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.hasSteeringWheel() && loaded.seatCount() == 1, "steering wheel must survive saving" + where);
+			saved.remove("SteeringWheel");
+			loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(!loaded.hasSteeringWheel() && loaded.seatCount() == 1 && loaded.hasBody() == bodyFirst, "old cars must load without the steering wheel" + where);
+
+			player.getInventory().clearContent();
+			for (Item part : List.of(ModItems.CAR_HOOD.get(), ModItems.CAR_BODY.get(), steering, ModItems.SEAT.get()).subList(bodyFirst ? 0 : 2, 4)) {
+				car.hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(part)), "must drop " + part + ", got " + dropsOf(helper) + where);
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(!car.hasSteeringWheel() && car.seatCount() == 0 && !car.isRemoved(), "only the bottom must stay" + where);
+		}
+		player.setGameMode(GameType.CREATIVE);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(steering));
+		clickSeat(car, player, 1);
+		helper.assertTrue(car.hasSteeringWheel() && player.getMainHandItem().getCount() == 1, "creative must mount and keep the steering wheel");
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Клик по борту напротив сиденья. */
+	private static void clickSeat(CarEntity car, ServerPlayer player, int seat) {
+		float x = Math.signum(CarEntity.seatX(seat));
+		float z = CarEntity.seatZ(seat);
+		clickCar(car, player, new Vec3(x * 3, 0, z), new Vec3(x * 0.95, 0.2, z));
 	}
 
 	/** Клик по колесу или его ступице сбоку машины. */

@@ -1,5 +1,7 @@
 package com.kirill.carworkbench.entity;
 
+import java.util.function.IntToDoubleFunction;
+
 import com.kirill.carworkbench.item.ModItems;
 
 import net.minecraft.core.Direction;
@@ -25,7 +27,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** Машина в мире: дно, на нём оси с колёсами и кузов, на кузове капот и багажник. Пока не ездит. */
+/** Машина в мире: дно, на нём оси с колёсами, сиденья, руль и кузов, на кузове капот и багажник. Пока не ездит. */
 public class CarEntity extends Entity {
 	public static final float WIDTH = 2;
 	/** Не больше 4: игра ищет сущности не дальше двух блоков от их центра. */
@@ -33,10 +35,13 @@ public class CarEntity extends Entity {
 	public static final float BOTTOM_HEIGHT = 0.25F;
 	public static final float BODY_HEIGHT = 1.3F;
 	public static final int WHEELS_COUNT = 4;
+	public static final int SEATS_COUNT = 4;
 	/** На столько машина поднимается, когда стоят все колёса. */
 	public static final float WHEELS_LIFT = 0.11F;
 	/** Ступицы: расстояние от середины машины вбок и вдоль. */
 	private static final float HUB_X = 0.76F, HUB_Z = 1.25F;
+	/** Места в салоне: расстояние от середины машины вбок и вдоль. */
+	private static final float SEAT_X = 0.4F, FRONT_SEAT_Z = 0.2F, REAR_SEAT_Z = -0.64F;
 	/** Столько же урона выдерживает лодка. */
 	private static final float STRENGTH = 4;
 
@@ -49,7 +54,10 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Boolean> HAS_AXLES = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	/** Четыре колеса в одном числе: бит с номером колеса включён, если оно стоит. */
 	private static final EntityDataAccessor<Byte> WHEELS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
+	/** Сиденья записаны так же, как колёса. */
+	private static final EntityDataAccessor<Byte> SEATS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
 	private static final EntityDataAccessor<Boolean> HAS_ENGINE = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Boolean> HAS_STEERING_WHEEL = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 
 	/** Границы отсеков по длине машины от её центра, перед в сторону плюса. */
 	private static final double HOOD_FROM = 0.72, TRUNK_TO = -1.12;
@@ -75,7 +83,9 @@ public class CarEntity extends Entity {
 		entityData.define(TRUNK_OPEN, false);
 		entityData.define(HAS_AXLES, false);
 		entityData.define(WHEELS, (byte) 0);
+		entityData.define(SEATS, (byte) 0);
 		entityData.define(HAS_ENGINE, false);
+		entityData.define(HAS_STEERING_WHEEL, false);
 	}
 
 	public boolean hasBody() {
@@ -102,17 +112,24 @@ public class CarEntity extends Entity {
 		return entityData.get(HAS_ENGINE);
 	}
 
+	public boolean hasSteeringWheel() {
+		return entityData.get(HAS_STEERING_WHEEL);
+	}
+
 	public boolean hasWheel(int wheel) {
 		return (entityData.get(WHEELS) >> wheel & 1) != 0;
 	}
 
-	private void setWheel(int wheel, boolean present) {
-		int bit = 1 << wheel;
-		entityData.set(WHEELS, (byte) (present ? entityData.get(WHEELS) | bit : entityData.get(WHEELS) & ~bit));
+	public boolean hasSeat(int seat) {
+		return (entityData.get(SEATS) >> seat & 1) != 0;
 	}
 
 	public int wheelCount() {
 		return Integer.bitCount(entityData.get(WHEELS));
+	}
+
+	public int seatCount() {
+		return Integer.bitCount(entityData.get(SEATS));
 	}
 
 	/** Колёса 0 и 1 передние, 2 и 3 задние. */
@@ -122,6 +139,15 @@ public class CarEntity extends Entity {
 
 	public static float wheelZ(int wheel) {
 		return wheel < 2 ? HUB_Z : -HUB_Z;
+	}
+
+	/** Сиденья 0 и 1 передние, 2 и 3 задние. */
+	public static float seatX(int seat) {
+		return seat % 2 == 0 ? -SEAT_X : SEAT_X;
+	}
+
+	public static float seatZ(int seat) {
+		return seat < 2 ? FRONT_SEAT_Z : REAR_SEAT_Z;
 	}
 
 	/** На трёх колёсах машина ещё лежит, на четырёх стоит. */
@@ -182,6 +208,10 @@ public class CarEntity extends Entity {
 		if (stack.is(ModItems.WHEEL.get()) && hasAxles() && !isRaised()) {
 			return mountWheel(player, stack, hit);
 		}
+		// Сиденья ставятся на дно в любой момент, под готовый кузов тоже: через двери.
+		if (stack.is(ModItems.SEAT.get()) && seatCount() < SEATS_COUNT) {
+			return mountNearest(player, stack, hit, SEATS, SEATS_COUNT, CarEntity::seatX, CarEntity::seatZ);
+		}
 		EntityDataAccessor<Boolean> part = partFor(stack);
 		if (part != null && !entityData.get(part)) {
 			// В руке деталь, которой ещё нет: её поставит interact.
@@ -207,18 +237,24 @@ public class CarEntity extends Entity {
 			}
 			return InteractionResult.FAIL;
 		}
+		return mountNearest(player, stack, hit, WHEELS, WHEELS_COUNT, CarEntity::wheelX, CarEntity::wheelZ);
+	}
+
+	/** Ставит деталь на свободное место, ближайшее к точке клика. Хотя бы одно место должно быть свободно. */
+	private InteractionResult mountNearest(Player player, ItemStack stack, Vec3 hit, EntityDataAccessor<Byte> places, int count, IntToDoubleFunction x, IntToDoubleFunction z) {
 		if (!level().isClientSide) {
 			Vec3 point = hit.yRot(getYRot() * Mth.DEG_TO_RAD);
+			byte taken = entityData.get(places);
 			int nearest = -1;
 			double best = Double.POSITIVE_INFINITY;
-			for (int wheel = 0; wheel < WHEELS_COUNT; wheel++) {
-				double distance = Mth.square(point.x - wheelX(wheel)) + Mth.square(point.z - wheelZ(wheel));
-				if (!hasWheel(wheel) && distance < best) {
-					nearest = wheel;
+			for (int place = 0; place < count; place++) {
+				double distance = Mth.square(point.x - x.applyAsDouble(place)) + Mth.square(point.z - z.applyAsDouble(place));
+				if ((taken >> place & 1) == 0 && distance < best) {
+					nearest = place;
 					best = distance;
 				}
 			}
-			setWheel(nearest, true);
+			entityData.set(places, (byte) (taken | 1 << nearest));
 			playSound(SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
 			if (!player.getAbilities().instabuild) {
 				stack.shrink(1);
@@ -280,6 +316,10 @@ public class CarEntity extends Entity {
 		if (stack.is(ModItems.CAR_AXLES.get())) {
 			return HAS_AXLES;
 		}
+		// Руль, как и сиденья, ставится до кузова или после него: через дверь.
+		if (stack.is(ModItems.STEERING_WHEEL.get())) {
+			return HAS_STEERING_WHEEL;
+		}
 		// Закрытый капот не пускает двигатель: такой клик по капоту сначала откроет его.
 		if (stack.is(ModItems.ENGINE.get()) && (!hasHood() || isHoodOpen())) {
 			return HAS_ENGINE;
@@ -290,7 +330,7 @@ public class CarEntity extends Entity {
 		return hasBody() && stack.is(ModItems.CAR_TRUNK.get()) ? HAS_TRUNK : null;
 	}
 
-	/** Удары снимают по одной детали: багажник, капот, двигатель, кузов, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают по одной детали: багажник, капот, двигатель, кузов, руль, сиденья, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -320,9 +360,14 @@ public class CarEntity extends Entity {
 			} else if (hasBody()) {
 				setBody(false);
 				drop(drop, ModItems.CAR_BODY.get());
+			} else if (hasSteeringWheel()) {
+				entityData.set(HAS_STEERING_WHEEL, false);
+				drop(drop, ModItems.STEERING_WHEEL.get());
+			} else if (seatCount() > 0) {
+				removeLast(SEATS);
+				drop(drop, ModItems.SEAT.get());
 			} else if (wheelCount() > 0) {
-				// Старший включённый бит – последнее из стоящих колёс.
-				setWheel(31 - Integer.numberOfLeadingZeros(entityData.get(WHEELS)), false);
+				removeLast(WHEELS);
 				drop(drop, ModItems.WHEEL.get());
 			} else if (hasAxles()) {
 				entityData.set(HAS_AXLES, false);
@@ -333,6 +378,12 @@ public class CarEntity extends Entity {
 			}
 		}
 		return true;
+	}
+
+	/** Снимает деталь с последнего занятого места: выключает старший включённый бит. */
+	private void removeLast(EntityDataAccessor<Byte> places) {
+		int taken = entityData.get(places);
+		entityData.set(places, (byte) (taken & ~Integer.highestOneBit(taken)));
 	}
 
 	/** Предмет появляется над дном, чтобы не застрять внутри. */
@@ -392,7 +443,9 @@ public class CarEntity extends Entity {
 		entityData.set(HAS_TRUNK, tag.getBoolean("Trunk"));
 		entityData.set(HAS_AXLES, tag.getBoolean("Axles"));
 		entityData.set(WHEELS, (byte) (tag.getByte("Wheels") & 15));
+		entityData.set(SEATS, (byte) (tag.getByte("Seats") & 15));
 		entityData.set(HAS_ENGINE, tag.getBoolean("Engine"));
+		entityData.set(HAS_STEERING_WHEEL, tag.getBoolean("SteeringWheel"));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
 		entityData.set(TRUNK_OPEN, tag.getBoolean("TrunkOpen"));
 	}
@@ -404,7 +457,9 @@ public class CarEntity extends Entity {
 		tag.putBoolean("Trunk", hasTrunk());
 		tag.putBoolean("Axles", hasAxles());
 		tag.putByte("Wheels", entityData.get(WHEELS));
+		tag.putByte("Seats", entityData.get(SEATS));
 		tag.putBoolean("Engine", hasEngine());
+		tag.putBoolean("SteeringWheel", hasSteeringWheel());
 		tag.putBoolean("HoodOpen", isHoodOpen());
 		tag.putBoolean("TrunkOpen", isTrunkOpen());
 	}

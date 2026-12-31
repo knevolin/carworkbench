@@ -1,0 +1,20 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    " L",
+    " L",
+    "LL",
+    "NN"
+  ],
+  "key": {
+    "L": {
+      "tag": "forge:leather"
+    },
+    "N": {
+      "tag": "forge:nuggets/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:seat"
+  }
+}

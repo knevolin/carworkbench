@@ -39,6 +39,14 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 				CarModel.WHEELS[wheel].render(poseStack.last(), buffer, light);
 			}
 		}
+		if (car.hasSteeringWheel()) {
+			CarModel.STEERING_WHEEL.render(poseStack.last(), buffer, light);
+		}
+		for (int seat = 0; seat < CarEntity.SEATS_COUNT; seat++) {
+			if (car.hasSeat(seat)) {
+				CarModel.SEATS[seat].render(poseStack.last(), buffer, light);
+			}
+		}
 		if (car.hasBody()) {
 			CarModel.BODY.render(poseStack.last(), buffer, light);
 		}

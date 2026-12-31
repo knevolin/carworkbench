@@ -17,7 +17,7 @@ import org.joml.Vector3f;
  */
 final class CarModel {
 	private static final int SILVER = 0, LIGHT = 1, DARK = 2, STEEL = 3, STEEL_DARK = 4, BLACK = 5, CHROME = 6, HEADLIGHT = 7;
-	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11, RED = 12;
+	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11, RED = 12, LEATHER = 13, LEATHER_LIGHT = 14;
 	/** Плиток в ряду текстуры. */
 	private static final int TILES = 4;
 
@@ -28,6 +28,9 @@ final class CarModel {
 	static final CarModel AXLES = axles();
 	/** Номера колёс те же, что в CarEntity. */
 	static final CarModel[] WHEELS = {wheel(0), wheel(1), wheel(2), wheel(3)};
+	/** Номера сидений те же, что в CarEntity. */
+	static final CarModel[] SEATS = {seat(0), seat(1), seat(2), seat(3)};
+	static final CarModel STEERING_WHEEL = steeringWheel();
 	static final CarModel ENGINE = engine();
 	static final CarModel BODY = body();
 	/** Петли крышек у салона: высота и место по длине. */
@@ -80,6 +83,67 @@ final class CarModel {
 			m.sides(CHROME, 0.85F, 0.88F, 0.42F, 0.52F, z - 0.05F, z + 0.05F);
 		}
 		return m;
+	}
+
+	/** Кожаное сиденье, как на картинке предмета: ножки, подушка, спинка с наклоном назад и подголовник. Задние не выходят за линию заднего окна. */
+	private static CarModel seat(int seat) {
+		CarModel m = new CarModel();
+		float x = CarEntity.seatX(seat);
+		float z = CarEntity.seatZ(seat);
+		for (int side : new int[] {-1, 1}) {
+			float leg = x + side * 0.165F;
+			m.box(STEEL_DARK, leg - 0.015F, leg + 0.015F, 0.36F, 0.49F, z - 0.18F, z + 0.19F);
+			// Светлые валики по краям подушки.
+			float edge = x + side * 0.18F;
+			m.box(LEATHER_LIGHT, edge - 0.025F, edge + 0.025F, 0.49F, 0.63F, z - 0.21F, z + 0.23F);
+		}
+		m.box(LEATHER, x - 0.18F, x + 0.18F, 0.48F, 0.60F, z - 0.22F, z + 0.24F);
+		m.frustum(LEATHER, 0.50F, 0.92F, new float[] {x - 0.2F, x + 0.2F, z - 0.31F, z - 0.215F}, new float[] {x - 0.17F, x + 0.17F, z - 0.34F, z - 0.26F});
+		m.box(CHROME, x - 0.05F, x + 0.05F, 0.91F, 0.96F, z - 0.31F, z - 0.29F);
+		m.box(LEATHER_LIGHT, x - 0.1F, x + 0.1F, 0.95F, 1.04F, z - 0.335F, z - 0.265F);
+		return m;
+	}
+
+	/** Руль перед левым передним сиденьем, как на картинке предмета: чёрный обод, три спицы и красный значок. Держится на стойке от дна, поэтому стоит и без кузова. */
+	private static CarModel steeringWheel() {
+		CarModel m = new CarModel();
+		// Перед смотрит в сторону +Z, значит левая сторона – это +X.
+		float x = CarEntity.seatX(1);
+		m.frustum(STEEL_DARK, 0.36F, 0.82F, new float[] {x - 0.025F, x + 0.025F, 0.60F, 0.65F}, new float[] {x - 0.02F, x + 0.02F, 0.515F, 0.555F});
+		Tilted wheel = new Tilted(new Vector3f(x, 0.84F, 0.50F), 30);
+		int sides = 12;
+		for (int i = 0; i < sides; i++) {
+			Vector3f[] c = new Vector3f[8];
+			for (int k = 0; k < 8; k++) {
+				double angle = 2 * Math.PI * (i + k / 4) / sides;
+				float radius = k % 4 == 0 || k % 4 == 3 ? 0.105F : 0.135F;
+				c[k] = wheel.point(radius * (float) Math.cos(angle), radius * (float) Math.sin(angle), k % 4 < 2 ? -0.015F : 0.015F);
+			}
+			m.solid(BLACK, c);
+		}
+		m.tilted(STEEL, wheel, -0.115F, 0.115F, -0.014F, 0.014F, -0.008F, 0.008F);
+		m.tilted(STEEL, wheel, -0.014F, 0.014F, -0.115F, -0.014F, -0.008F, 0.008F);
+		m.tilted(DARK, wheel, -0.035F, 0.035F, -0.035F, 0.035F, -0.02F, 0.018F);
+		m.tilted(RED, wheel, -0.018F, 0.018F, -0.018F, 0.018F, 0.018F, 0.024F);
+		return m;
+	}
+
+	/** Плоскость с наклоном: верх отклонён вперёд, лицевая сторона смотрит на водителя. */
+	private record Tilted(Vector3f center, float degrees) {
+		/** Вправо-влево, вверх по плоскости и от неё к водителю. */
+		private Vector3f point(float across, float up, float out) {
+			float sin = (float) Math.sin(Math.toRadians(degrees));
+			float cos = (float) Math.cos(Math.toRadians(degrees));
+			return new Vector3f(center.x + across, center.y + up * cos + out * sin, center.z + up * sin - out * cos);
+		}
+	}
+
+	private void tilted(int tile, Tilted plane, float x0, float x1, float y0, float y1, float out0, float out1) {
+		Vector3f[] c = new Vector3f[8];
+		for (int k = 0; k < 8; k++) {
+			c[k] = plane.point(k % 4 == 1 || k % 4 == 2 ? x1 : x0, k % 4 >= 2 ? y1 : y0, k < 4 ? out0 : out1);
+		}
+		solid(tile, c);
 	}
 
 	/** Двигатель над передней осью, как на картинке предмета: блок, красная крышка, три цилиндра и вентилятор к решётке. Не выше закрытого капота. */
@@ -206,6 +270,11 @@ final class CarModel {
 			c[i] = new Vector3f(bottom[x], y0, bottom[z]);
 			c[i + 4] = new Vector3f(top[x], y1, top[z]);
 		}
+		solid(tile, c);
+	}
+
+	/** Тело из восьми углов: четыре по кругу с одной стороны и напротив них четыре с другой. */
+	private void solid(int tile, Vector3f[] c) {
 		Vector3f center = new Vector3f();
 		for (Vector3f corner : c) {
 			center.add(corner.x / 8, corner.y / 8, corner.z / 8);

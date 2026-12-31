@@ -141,6 +141,10 @@ public final class ClientScenario {
 			bigPart("car-axles-craft.png", ModItems.CAR_AXLES.get(), " I        I " + " IIIIIIIIII " + " I        I " + " I        I ");
 			// Раскладка со снимка экрана пользователя, один в один.
 			bigPart("engine-craft.png", ModItems.ENGINE.get(), "     IIII   " + "    ICPSCI  " + "    RSCRI   " + "     IIII   ");
+			// Раскладка со снимка экрана пользователя, один в один.
+			bigPart("seat-craft.png", ModItems.SEAT.get(), "   L        " + "   L        " + "  LL        " + "  NN        ");
+			// Раскладка со снимка экрана пользователя, один в один.
+			bigPart("steering-wheel-craft.png", ModItems.STEERING_WHEEL.get(), "    NIN     " + "    IRI     " + "    NIN     " + " ".repeat(12));
 			bigPart("iron-beam.png", ModItems.IRON_BEAM.get(), " ".repeat(12) + "    III     ");
 		}
 		if (parts.contains("1") || parts.contains("window")) {
@@ -255,12 +259,33 @@ public final class ClientScenario {
 		check(onClient(() -> clientCar().liftSwing.get(1) == 1), "car must rise on four wheels");
 		screenshot("car-wheels.png");
 
+		// Три сиденья до кузова, четвёртое после него, через дверь.
+		mountSeats(1, 3);
+		command("item replace entity @s weapon.mainhand with carworkbench:steering_wheel");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.STEERING_WHEEL.get()), 15);
+		sleepTicks(5);
+		press(MC.options.keyUse);
+		waitFor(() -> clientCar().hasSteeringWheel() && MC.player.getMainHandItem().isEmpty(), 10);
+		command("gamemode spectator");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x + 1.9, center.y + 0.5, center.z - 1.9, center.x - 0.2, center.y - 1.0, center.z));
+		sleepTicks(20);
+		screenshot("car-seats.png");
+		// Руль глазами водителя: машина стоит передом на восток, левая сторона на севере.
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x - 0.35, center.y - 0.35, center.z - 0.4, center.x + 0.5, center.y - 0.85, center.z - 0.4));
+		sleepTicks(20);
+		screenshot("car-steering-wheel.png");
+		command("gamemode survival");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
+		sleepTicks(20);
+
 		command("item replace entity @s weapon.mainhand with carworkbench:car_body");
 		waitFor(() -> MC.player.getMainHandItem().is(ModItems.CAR_BODY.get()), 15);
 		target = center.add(0, 0.2, -0.9);
 		sleepTicks(5);
 		press(MC.options.keyUse);
 		waitFor(() -> clientCar().hasBody() && MC.player.getMainHandItem().isEmpty(), 10);
+		sleepTicks(20);
+		mountSeats(4, 4);
 		sleepTicks(20);
 		screenshot("car-side-view.png");
 		command("gamemode creative");
@@ -325,13 +350,26 @@ public final class ClientScenario {
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
-		// Багажник, капот, двигатель, кузов, четыре колеса, оси, дно.
-		for (int hit = 0; hit < 10; hit++) {
+		// Багажник, капот, двигатель, кузов, руль, четыре сиденья, четыре колеса, оси, дно.
+		for (int hit = 0; hit < 15; hit++) {
 			int done = hit;
 			press(MC.options.keyAttack);
 			sleepTicks(10);
-			waitFor(() -> done == 9 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasBody() == done < 3
-					&& clientCar().wheelCount() == Math.max(0, Math.min(4, 7 - done)) && clientCar().hasAxles() == done < 8, 5);
+			waitFor(() -> done == 14 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasBody() == done < 3
+					&& clientCar().hasSteeringWheel() == done < 4 && clientCar().seatCount() == Math.max(0, Math.min(4, 8 - done)) && clientCar().wheelCount() == Math.max(0, Math.min(4, 12 - done)) && clientCar().hasAxles() == done < 13, 5);
+		}
+	}
+
+	/** Ставит сиденья кликами с одного места: после каждого клика на машине на одно больше. */
+	private static void mountSeats(int from, int to) throws Exception {
+		int given = to - from + 1;
+		command("item replace entity @s weapon.mainhand with carworkbench:seat " + given);
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.SEAT.get()) && MC.player.getMainHandItem().getCount() == given, 15);
+		for (int count = from; count <= to; count++) {
+			int seats = count;
+			sleepTicks(5);
+			press(MC.options.keyUse);
+			waitFor(() -> clientCar().seatCount() == seats && MC.player.getMainHandItem().getCount() == to - seats, 10);
 		}
 	}
 
@@ -455,15 +493,15 @@ public final class ClientScenario {
 		sleepTicks(10);
 	}
 
-	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель, C – медь, P – порох, S – нить, R – красная пыль. */
+	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель, C – медь, P – порох, S – нить, R – красная пыль, L – кожа, N – железный самородок. */
 	private static void bigPart(String screenshot, Item part, String pattern) throws Exception {
 		int iron = (int) pattern.chars().filter(symbol -> symbol == 'I').count();
 		command("clear @s");
 		command("item replace entity @s hotbar.0 with iron_ingot 64");
 		command("item replace entity @s hotbar.1 with glass_pane 4");
 		// Остального выдаём ровно столько, сколько нужно.
-		String symbols = "IGCPSR";
-		List<String> extra = List.of("copper_ingot", "gunpowder", "string", "redstone");
+		String symbols = "IGCPSRLN";
+		List<String> extra = List.of("copper_ingot", "gunpowder", "string", "redstone", "leather", "iron_nugget");
 		for (int i = 0; i < extra.size(); i++) {
 			char symbol = symbols.charAt(i + 2);
 			long count = pattern.chars().filter(cell -> cell == symbol).count();

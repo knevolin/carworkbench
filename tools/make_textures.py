@@ -249,7 +249,7 @@ def car():
     d = ImageDraw.Draw(img)
     silver, chrome = (158, 164, 172), (222, 227, 233)
     plain = [silver, (206, 211, 218), (118, 124, 132), STEEL, DARK, (40, 40, 46), chrome, (255, 244, 204), (200, 34, 30)]
-    for tile, color in [*enumerate(plain), (11, (255, 160, 50)), (12, RED)]:
+    for tile, color in [*enumerate(plain), (11, (255, 160, 50)), (12, RED), (13, (124, 74, 42)), (14, (156, 98, 60))]:
         x, y = tile % 4 * 16, tile // 4 * 16
         d.rectangle((x, y, x + 15, y + 15), fill=color)
     # Фара и фонарь: блик сверху. Решётка со значком и номер.
