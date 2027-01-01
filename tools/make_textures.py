@@ -238,6 +238,31 @@ def windshield(d):
         d.line((x, 21, x + 5, 10), fill=(236, 248, 255, 230))
 
 
+def rear_window(d):
+    """Заднее стекло: ниже лобового, с нитями обогрева, чтобы их не перепутать."""
+    metal, light, edge = (158, 164, 172), (214, 219, 226), (52, 55, 62)
+    d.polygon(((6, 9), (25, 9), (30, 23), (1, 23)), fill=metal, outline=edge)
+    d.line((7, 10, 24, 10), fill=light)
+    d.polygon(((8, 12), (23, 12), (26, 20), (5, 20)), fill=(176, 216, 232, 200), outline=edge)
+    for y, x in ((14, 9), (16, 8), (18, 7)):
+        d.line((x, y, 31 - x, y), fill=(122, 92, 84))
+
+
+def front_side_window(d, mirror=False):
+    """Боковое стекло: перед машины слева, поэтому скос слева, как в рецепте."""
+    metal, light, edge = (158, 164, 172), (214, 219, 226), (52, 55, 62)
+    at = (lambda *points: [(31 - x, y) for x, y in points]) if mirror else (lambda *points: list(points))
+    d.polygon(at((17, 5), (29, 5), (29, 26), (2, 26)), fill=metal, outline=edge)
+    d.line(at((18, 6), (28, 6)), fill=light)
+    d.polygon(at((19, 8), (26, 8), (26, 23), (8, 23)), fill=(176, 216, 232, 200), outline=edge)
+    for x in (13, 17, 20):
+        d.line(at((x, 22), (x + 5, 14)), fill=(236, 248, 255, 230))
+
+
+def rear_side_window(d):
+    front_side_window(d, mirror=True)
+
+
 def car_axles(d):
     """Оси с валом сверху, 32x32: вал вдоль машины, на концах осей ступицы."""
     metal, light, dark, edge = (158, 164, 172), (214, 219, 226), (104, 110, 118), (52, 55, 62)
@@ -322,7 +347,7 @@ if __name__ == "__main__":
         item(part.__name__, part)
     for name in ("car_body", "car_side"):
         item(name, crown_victoria, 32)
-    for part in (car_bottom, car_hood, car_trunk, windshield, car_axles):
+    for part in (car_bottom, car_hood, car_trunk, windshield, rear_window, front_side_window, rear_side_window, car_axles):
         item(part.__name__, part, 32)
     car()
     top()

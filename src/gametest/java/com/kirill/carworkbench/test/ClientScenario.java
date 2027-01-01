@@ -141,6 +141,10 @@ public final class ClientScenario {
 			bigPart("car-hood.png", ModItems.CAR_HOOD.get(), " ".repeat(12) + " IIII       " + " I          ");
 			// Раскладка со снимка экрана пользователя, один в один.
 			bigPart("windshield-craft.png", ModItems.WINDSHIELD.get(), "    NNNN    " + "   NGGGGN   " + "   NGGGGN   " + "    NNNN    ");
+			bigPart("rear-window-craft.png", ModItems.REAR_WINDOW.get(), "   NNNN     " + "  NGGGGN    " + " ".repeat(24));
+			// Две раскладки со снимка экрана пользователя, на тех же местах. Собираются по одной.
+			bigPart("front-side-window-craft.png", ModItems.FRONT_SIDE_WINDOW.get(), "    NN      " + "   NGN      " + "  NGGN      " + " ".repeat(12));
+			bigPart("rear-side-window-craft.png", ModItems.REAR_SIDE_WINDOW.get(), "       NN   " + "       NGN  " + "       NGGN " + " ".repeat(12));
 			bigPart("car-trunk.png", ModItems.CAR_TRUNK.get(), " ".repeat(12) + "        III " + "          I ");
 			bigPart("car-axles-craft.png", ModItems.CAR_AXLES.get(), " I        I " + " IIIIIIIIII " + " I        I " + " I        I ");
 			// Раскладка со снимка экрана пользователя, один в один.
@@ -295,6 +299,23 @@ public final class ClientScenario {
 		sleepTicks(5);
 		press(MC.options.keyUse);
 		waitFor(() -> clientCar().hasWindshield() && MC.player.getMainHandItem().isEmpty(), 10);
+		command("item replace entity @s weapon.mainhand with carworkbench:rear_window");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.REAR_WINDOW.get()), 15);
+		sleepTicks(5);
+		press(MC.options.keyUse);
+		waitFor(() -> clientCar().hasRearWindow() && MC.player.getMainHandItem().isEmpty(), 10);
+		for (boolean front : new boolean[] {true, false}) {
+			Item window = (front ? ModItems.FRONT_SIDE_WINDOW : ModItems.REAR_SIDE_WINDOW).get();
+			command("item replace entity @s weapon.mainhand with carworkbench:" + (front ? "front" : "rear") + "_side_window 2");
+			waitFor(() -> MC.player.getMainHandItem().is(window), 15);
+			for (int count = 1; count <= 2; count++) {
+				int windows = (front ? 0 : 2) + count;
+				int left = 2 - count;
+				sleepTicks(5);
+				press(MC.options.keyUse);
+				waitFor(() -> clientCar().sideWindowCount() == windows && MC.player.getMainHandItem().getCount() == left, 10);
+			}
+		}
 		sleepTicks(20);
 		screenshot("car-side-view.png");
 		sitInCar(center, stand);
@@ -361,13 +382,13 @@ public final class ClientScenario {
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
-		// Багажник, капот, двигатель, лобовое стекло, кузов, руль, четыре сиденья, четыре колеса, оси, дно.
-		for (int hit = 0; hit < 16; hit++) {
+		// Багажник, капот, двигатель, лобовое и заднее стёкла, четыре боковых, кузов, руль, четыре сиденья, четыре колеса, оси, дно.
+		for (int hit = 0; hit < 21; hit++) {
 			int done = hit;
 			press(MC.options.keyAttack);
 			sleepTicks(10);
-			waitFor(() -> done == 15 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasWindshield() == done < 3 && clientCar().hasBody() == done < 4
-					&& clientCar().hasSteeringWheel() == done < 5 && clientCar().seatCount() == Math.max(0, Math.min(4, 9 - done)) && clientCar().wheelCount() == Math.max(0, Math.min(4, 13 - done)) && clientCar().hasAxles() == done < 14, 5);
+			waitFor(() -> done == 20 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasWindshield() == done < 3 && clientCar().hasRearWindow() == done < 4 && clientCar().sideWindowCount() == Math.max(0, Math.min(4, 8 - done)) && clientCar().hasBody() == done < 9
+					&& clientCar().hasSteeringWheel() == done < 10 && clientCar().seatCount() == Math.max(0, Math.min(4, 14 - done)) && clientCar().wheelCount() == Math.max(0, Math.min(4, 18 - done)) && clientCar().hasAxles() == done < 19, 5);
 		}
 	}
 
@@ -722,9 +743,9 @@ public final class ClientScenario {
 		});
 		Thread.sleep(1000);
 		waitFor(() -> MC.getOverlay() == null, 60);
-		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.REAR_WINDOW, ModItems.FRONT_SIDE_WINDOW, ModItems.REAR_SIDE_WINDOW, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
 				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
-		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Оси с валом, Железный брус, Дно машины"), "russian part names, got " + parts);
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Заднее стекло, Переднее боковое стекло, Заднее боковое стекло, Оси с валом, Железный брус, Дно машины"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
 		command("setblock " + at(pos) + " carworkbench:car_workbench");

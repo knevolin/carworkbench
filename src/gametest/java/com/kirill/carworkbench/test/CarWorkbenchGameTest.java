@@ -455,6 +455,12 @@ public final class CarWorkbenchGameTest {
 		helper.assertTrue(Integer.valueOf(3).equals(positions.remove(ModItems.CAR_AXLES.get())), "axles must fit in 3 positions");
 		// Лобовое стекло занимает 6x4: семь положений.
 		helper.assertTrue(Integer.valueOf(7).equals(positions.remove(ModItems.WINDSHIELD.get())), "windshield must fit in 7 positions");
+		// Заднее стекло 6x2: 21 положение.
+		helper.assertTrue(Integer.valueOf(21).equals(positions.remove(ModItems.REAR_WINDOW.get())), "rear window must fit in 21 positions");
+		// Боковые стёкла занимают 4x3: по 18 положений. Раскладки зеркальные, но детали разные.
+		for (Item window : List.of(ModItems.FRONT_SIDE_WINDOW.get(), ModItems.REAR_SIDE_WINDOW.get())) {
+			helper.assertTrue(Integer.valueOf(18).equals(positions.remove(window)), window + " must fit in 18 positions");
+		}
 		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
 		// У сиденья тоже два: 3x3 с шерстью (20 положений) и 2x4 из кожи и самородков (11 положений).
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 31,
@@ -1045,6 +1051,125 @@ public final class CarWorkbenchGameTest {
 				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
 			}
 			helper.assertTrue(!car.hasWindshield() && !car.hasBody() && !car.isRemoved(), "only the bottom must stay" + where);
+		}
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Заднее стекло одно, ставится только в кузов и не заменяет лобовое. Снимается после лобового, но раньше боковых. */
+	@GameTest(template = "empty")
+	public static void rearWindowGoesInBody(GameTestHelper helper) {
+		Item glass = ModItems.REAR_WINDOW.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		Vec3 back = new Vec3(0, 0, -3.5);
+		Vec3 window = new Vec3(0, 0.5, -0.9);
+		for (float yaw : new float[] {-90, 0, 90, 180}) {
+			String where = ", yaw " + yaw;
+			car.setYRot(yaw);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SEAT.get()));
+			clickSeat(car, player, 2);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(glass, 2));
+			clickCar(car, player, back, window);
+			helper.assertTrue(!car.hasRearWindow() && player.getMainHandItem().getCount() == 2 && !player.isPassenger(), "rear window needs the body" + where);
+			for (Item part : List.of(ModItems.CAR_BODY.get(), ModItems.CAR_TRUNK.get(), ModItems.REAR_SIDE_WINDOW.get())) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+				clickSeat(car, player, 2);
+			}
+			AABB box = car.getBoundingBox();
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(glass, 2));
+			clickCar(car, player, back, window);
+			helper.assertTrue(car.hasRearWindow() && !car.hasWindshield() && player.getMainHandItem().getCount() == 1 && car.getBoundingBox().equals(box) && !car.isTrunkOpen(), "rear window must be mounted and keep the trunk" + where);
+			clickSeat(car, player, 2);
+			helper.assertTrue(player.getMainHandItem().getCount() == 1 && !player.isPassenger(), "second rear window must not be spent" + where);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.WINDSHIELD.get()));
+			clickCar(car, player, back, window);
+			helper.assertTrue(car.hasWindshield() && car.hasRearWindow() && player.getMainHandItem().isEmpty(), "both windows must fit together" + where);
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.hasRearWindow() && loaded.hasWindshield(), "rear window must survive saving" + where);
+			saved.remove("RearWindow");
+			loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(!loaded.hasRearWindow() && loaded.hasWindshield() && loaded.hasBody(), "old cars must load without the rear window" + where);
+
+			player.getInventory().clearContent();
+			clickSeat(car, player, 2);
+			helper.assertTrue(car.seatOf(player) == 2, "rear window must not stop the player from sitting" + where);
+			leave(player);
+			for (Item part : List.of(ModItems.CAR_TRUNK.get(), ModItems.WINDSHIELD.get(), glass, ModItems.REAR_SIDE_WINDOW.get(), ModItems.CAR_BODY.get(), ModItems.SEAT.get())) {
+				car.hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(part)), "must drop " + part + ", got " + dropsOf(helper) + where);
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(!car.hasRearWindow() && !car.hasBody() && !car.isRemoved(), "only the bottom must stay" + where);
+		}
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Переднее и заднее боковые стёкла подходят обеим сторонам и встают на ту, по которой кликнули. Чужой проём не занимают. */
+	@GameTest(template = "empty")
+	public static void sideWindowsGoInBody(GameTestHelper helper) {
+		Item front = ModItems.FRONT_SIDE_WINDOW.get();
+		Item rear = ModItems.REAR_SIDE_WINDOW.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		for (float yaw : new float[] {-90, 0, 90, 180}) {
+			String where = ", yaw " + yaw;
+			car.setYRot(yaw);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SEAT.get()));
+			clickSeat(car, player, 1);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(front, 3));
+			clickSeat(car, player, 1);
+			helper.assertTrue(car.sideWindowCount() == 0 && player.getMainHandItem().getCount() == 3 && !player.isPassenger(), "side windows need the body" + where);
+			for (Item part : List.of(ModItems.CAR_BODY.get(), ModItems.WINDSHIELD.get(), ModItems.CAR_HOOD.get())) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+				clickSeat(car, player, 0);
+			}
+			AABB box = car.getBoundingBox();
+			// Клик по задней двери передним стеклом: встаёт спереди, но на этой же стороне.
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(front, 3));
+			clickSeat(car, player, 3);
+			helper.assertTrue(car.hasSideWindow(1) && car.sideWindowCount() == 1, "front window must go to the clicked side" + where);
+			clickSeat(car, player, 0);
+			helper.assertTrue(car.hasSideWindow(0) && car.sideWindowCount() == 2 && player.getMainHandItem().getCount() == 1, "the same window must fit the other side" + where);
+			clickSeat(car, player, 2);
+			helper.assertTrue(car.sideWindowCount() == 2 && player.getMainHandItem().getCount() == 1 && !player.isPassenger(), "front window must not go to the rear" + where);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(rear, 3));
+			clickSeat(car, player, 2);
+			helper.assertTrue(car.hasSideWindow(2) && car.sideWindowCount() == 3, "rear window must go to the clicked side" + where);
+			// Эта сторона занята: стекло встаёт на другую.
+			clickSeat(car, player, 2);
+			helper.assertTrue(car.hasSideWindow(3) && car.sideWindowCount() == 4 && player.getMainHandItem().getCount() == 1, "rear window must go to the free side" + where);
+			clickSeat(car, player, 3);
+			helper.assertTrue(player.getMainHandItem().getCount() == 1 && car.getBoundingBox().equals(box) && !car.isHoodOpen(), "fifth window must not be spent" + where);
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.sideWindowCount() == 4 && loaded.hasWindshield(), "side windows must survive saving" + where);
+			saved.remove("SideWindows");
+			loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.sideWindowCount() == 0 && loaded.hasWindshield() && loaded.hasBody(), "old cars must load without side windows" + where);
+
+			player.getInventory().clearContent();
+			clickSeat(car, player, 1);
+			helper.assertTrue(car.seatOf(player) == 1, "side windows must not stop the player from sitting" + where);
+			leave(player);
+			for (Item part : List.of(ModItems.CAR_HOOD.get(), ModItems.WINDSHIELD.get(), rear, rear, front, front, ModItems.CAR_BODY.get(), ModItems.SEAT.get())) {
+				car.hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(part)), "must drop " + part + ", got " + dropsOf(helper) + where);
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(car.sideWindowCount() == 0 && !car.hasBody() && !car.isRemoved(), "only the bottom must stay" + where);
 		}
 		car.discard();
 		finish(helper, player);

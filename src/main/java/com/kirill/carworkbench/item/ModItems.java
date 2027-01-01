@@ -25,6 +25,9 @@ public final class ModItems {
 	public static final RegistryObject<Item> CAR_HOOD = part("car_hood");
 	public static final RegistryObject<Item> CAR_TRUNK = part("car_trunk");
 	public static final RegistryObject<Item> WINDSHIELD = part("windshield");
+	public static final RegistryObject<Item> FRONT_SIDE_WINDOW = part("front_side_window");
+	public static final RegistryObject<Item> REAR_SIDE_WINDOW = part("rear_side_window");
+	public static final RegistryObject<Item> REAR_WINDOW = part("rear_window");
 	public static final RegistryObject<Item> CAR_AXLES = part("car_axles");
 	public static final RegistryObject<Item> IRON_BEAM = part("iron_beam");
 	public static final RegistryObject<Item> CAR_BOTTOM = ITEMS.register("car_bottom", () -> new CarBottomItem(new Item.Properties()));

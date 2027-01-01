@@ -1,0 +1,18 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    " NNNN ",
+    "NGGGGN"
+  ],
+  "key": {
+    "N": {
+      "tag": "forge:nuggets/iron"
+    },
+    "G": {
+      "tag": "forge:glass_panes"
+    }
+  },
+  "result": {
+    "item": "carworkbench:rear_window"
+  }
+}

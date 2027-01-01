@@ -42,6 +42,7 @@ public class CarEntity extends Entity {
 	public static final float BODY_HEIGHT = 1.3F;
 	public static final int WHEELS_COUNT = 4;
 	public static final int SEATS_COUNT = 4;
+	public static final int SIDE_WINDOWS_COUNT = 4;
 	/** На столько машина поднимается, когда стоят все колёса. */
 	public static final float WHEELS_LIFT = 0.11F;
 	/** Ступицы: расстояние от середины машины вбок и вдоль. */
@@ -68,6 +69,10 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Byte> SEATS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
 	/** Кто сидит на каждом сиденье: номер сущности в мире, 0 – никто. */
 	private static final List<EntityDataAccessor<Integer>> RIDERS = defineRiders();
+	/** Боковые стёкла записаны так же, как колёса. Без кузова их не бывает. */
+	private static final EntityDataAccessor<Byte> SIDE_WINDOWS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
+	/** Какие места подходят детали, по биту на каждое: все четыре, только передние или только задние. */
+	private static final int ALL_PLACES = 0b1111, FRONT_PLACES = 0b0011, REAR_PLACES = 0b1100;
 	/** Точный поворот: в обычном пакете движения он округлён до полутора градусов, и машина поворачивала бы рывками. */
 	private static final EntityDataAccessor<Float> YAW = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.FLOAT);
 	/** Скорость и поворот руля нужны игрокам только для вида колёс. */
@@ -76,6 +81,7 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Boolean> HAS_ENGINE = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HAS_STEERING_WHEEL = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HAS_WINDSHIELD = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Boolean> HAS_REAR_WINDOW = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 
 	/** Границы отсеков по длине машины от её центра, перед в сторону плюса. */
 	private static final double HOOD_FROM = 0.72, TRUNK_TO = -1.12;
@@ -128,9 +134,11 @@ public class CarEntity extends Entity {
 		entityData.define(HAS_AXLES, false);
 		entityData.define(WHEELS, (byte) 0);
 		entityData.define(SEATS, (byte) 0);
+		entityData.define(SIDE_WINDOWS, (byte) 0);
 		entityData.define(HAS_ENGINE, false);
 		entityData.define(HAS_STEERING_WHEEL, false);
 		entityData.define(HAS_WINDSHIELD, false);
+		entityData.define(HAS_REAR_WINDOW, false);
 	}
 
 	public boolean hasBody() {
@@ -165,6 +173,10 @@ public class CarEntity extends Entity {
 		return entityData.get(HAS_WINDSHIELD);
 	}
 
+	public boolean hasRearWindow() {
+		return entityData.get(HAS_REAR_WINDOW);
+	}
+
 	public boolean hasWheel(int wheel) {
 		return (entityData.get(WHEELS) >> wheel & 1) != 0;
 	}
@@ -175,6 +187,14 @@ public class CarEntity extends Entity {
 
 	public int wheelCount() {
 		return Integer.bitCount(entityData.get(WHEELS));
+	}
+
+	public boolean hasSideWindow(int window) {
+		return (entityData.get(SIDE_WINDOWS) >> window & 1) != 0;
+	}
+
+	public int sideWindowCount() {
+		return Integer.bitCount(entityData.get(SIDE_WINDOWS));
 	}
 
 	public int seatCount() {
@@ -188,6 +208,15 @@ public class CarEntity extends Entity {
 
 	public static float wheelZ(int wheel) {
 		return wheel < 2 ? HUB_Z : -HUB_Z;
+	}
+
+	/** Боковые стёкла 0 и 1 передние, 2 и 3 задние. */
+	public static float sideWindowX(int window) {
+		return window % 2 == 0 ? -0.77F : 0.77F;
+	}
+
+	public static float sideWindowZ(int window) {
+		return window < 2 ? 0.2F : -0.5F;
 	}
 
 	/** Сиденья 0 и 1 передние, 2 и 3 задние. */
@@ -314,7 +343,12 @@ public class CarEntity extends Entity {
 		}
 		// Сиденья ставятся на дно в любой момент, под готовый кузов тоже: через двери.
 		if (stack.is(ModItems.SEAT.get()) && seatCount() < SEATS_COUNT) {
-			return mountNearest(player, stack, hit, SEATS, SEATS_COUNT, CarEntity::seatX, CarEntity::seatZ);
+			return mountNearest(player, stack, hit, SEATS, ALL_PLACES, CarEntity::seatX, CarEntity::seatZ);
+		}
+		// Каждое боковое стекло подходит и левой, и правой стороне: встаёт на ту, по которой кликнули.
+		int windows = stack.is(ModItems.FRONT_SIDE_WINDOW.get()) ? FRONT_PLACES : stack.is(ModItems.REAR_SIDE_WINDOW.get()) ? REAR_PLACES : 0;
+		if (hasBody() && (windows & ~entityData.get(SIDE_WINDOWS)) != 0) {
+			return mountNearest(player, stack, hit, SIDE_WINDOWS, windows, CarEntity::sideWindowX, CarEntity::sideWindowZ);
 		}
 		EntityDataAccessor<Boolean> part = partFor(stack);
 		if (part != null && !entityData.get(part)) {
@@ -338,7 +372,7 @@ public class CarEntity extends Entity {
 		if (hand != InteractionHand.MAIN_HAND || player.isSecondaryUseActive() || isPart(player.getMainHandItem()) || isPart(player.getOffhandItem())) {
 			return InteractionResult.PASS;
 		}
-		int seat = nearest(hit, freeSeats(), SEATS_COUNT, CarEntity::seatX, CarEntity::seatZ);
+		int seat = nearest(hit, freeSeats(), CarEntity::seatX, CarEntity::seatZ);
 		if (seat < 0) {
 			if (!level().isClientSide) {
 				player.displayClientMessage(Component.translatable("message.carworkbench.no_free_seat"), true);
@@ -433,7 +467,8 @@ public class CarEntity extends Entity {
 		if (seat < 0) {
 			seat = DRIVER_SEAT;
 		}
-		Vec3 place = new Vec3(seatX(seat), 0, seatZ(seat) - 0.1).yRot(-getYRot() * Mth.DEG_TO_RAD);
+		// Задние сидят чуть дальше от спинки, чтобы голова не задевала заднее стекло.
+		Vec3 place = new Vec3(seatX(seat), 0, seatZ(seat) - (seat < 2 ? 0.1 : 0.03)).yRot(-getYRot() * Mth.DEG_TO_RAD);
 		double eyes = RIDER_EYES + (isRaised() ? WHEELS_LIFT : 0);
 		move.accept(rider, getX() + place.x, getY() + eyes - rider.getEyeHeight(), getZ() + place.z);
 		// Взгляд поворачивается вместе с машиной.
@@ -495,15 +530,15 @@ public class CarEntity extends Entity {
 			}
 			return InteractionResult.FAIL;
 		}
-		return mountNearest(player, stack, hit, WHEELS, WHEELS_COUNT, CarEntity::wheelX, CarEntity::wheelZ);
+		return mountNearest(player, stack, hit, WHEELS, ALL_PLACES, CarEntity::wheelX, CarEntity::wheelZ);
 	}
 
-	/** Ставит деталь на свободное место, ближайшее к точке клика. Хотя бы одно место должно быть свободно. */
-	private InteractionResult mountNearest(Player player, ItemStack stack, Vec3 hit, EntityDataAccessor<Byte> places, int count, IntToDoubleFunction x, IntToDoubleFunction z) {
+	/** Ставит деталь на свободное из подходящих мест, ближайшее к точке клика. Хотя бы одно такое место должно быть свободно. */
+	private InteractionResult mountNearest(Player player, ItemStack stack, Vec3 hit, EntityDataAccessor<Byte> places, int suitable, IntToDoubleFunction x, IntToDoubleFunction z) {
 		if (!level().isClientSide) {
 			byte taken = entityData.get(places);
-			entityData.set(places, (byte) (taken | 1 << nearest(hit, ~taken, count, x, z)));
-			playSound(SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
+			entityData.set(places, (byte) (taken | 1 << nearest(hit, suitable & ~taken, x, z)));
+			playSound(places == SIDE_WINDOWS ? SoundEvents.GLASS_PLACE : SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
 			if (!player.getAbilities().instabuild) {
 				stack.shrink(1);
 			}
@@ -512,11 +547,11 @@ public class CarEntity extends Entity {
 	}
 
 	/** Ближайшее к точке клика место из разрешённых, по биту на каждое, или -1, если таких нет. */
-	private int nearest(Vec3 hit, int allowed, int count, IntToDoubleFunction x, IntToDoubleFunction z) {
+	private int nearest(Vec3 hit, int allowed, IntToDoubleFunction x, IntToDoubleFunction z) {
 		Vec3 point = hit.yRot(getYRot() * Mth.DEG_TO_RAD);
 		int nearest = -1;
 		double best = Double.POSITIVE_INFINITY;
-		for (int place = 0; place < count; place++) {
+		for (int place = 0; ALL_PLACES >> place != 0; place++) {
 			double distance = Mth.square(point.x - x.applyAsDouble(place)) + Mth.square(point.z - z.applyAsDouble(place));
 			if ((allowed >> place & 1) != 0 && distance < best) {
 				nearest = place;
@@ -562,7 +597,7 @@ public class CarEntity extends Entity {
 		}
 		if (!level().isClientSide) {
 			entityData.set(part, true);
-			playSound(part == HAS_WINDSHIELD ? SoundEvents.GLASS_PLACE : SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
+			playSound(part == HAS_WINDSHIELD || part == HAS_REAR_WINDOW ? SoundEvents.GLASS_PLACE : SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
 			if (!player.getAbilities().instabuild) {
 				stack.shrink(1);
 			}
@@ -570,7 +605,7 @@ public class CarEntity extends Entity {
 		return InteractionResult.sidedSuccess(level().isClientSide);
 	}
 
-	/** Какую деталь ставит этот предмет. Капот, багажник и лобовое стекло держатся на кузове, без него их не поставить. */
+	/** Какую деталь ставит этот предмет. Капот, багажник, лобовое и заднее стёкла держатся на кузове, без него их не поставить. */
 	private EntityDataAccessor<Boolean> partFor(ItemStack stack) {
 		if (stack.is(ModItems.CAR_BODY.get())) {
 			return HAS_BODY;
@@ -590,13 +625,16 @@ public class CarEntity extends Entity {
 		if (hasBody() && stack.is(ModItems.WINDSHIELD.get())) {
 			return HAS_WINDSHIELD;
 		}
+		if (hasBody() && stack.is(ModItems.REAR_WINDOW.get())) {
+			return HAS_REAR_WINDOW;
+		}
 		if (hasBody() && stack.is(ModItems.CAR_HOOD.get())) {
 			return HAS_HOOD;
 		}
 		return hasBody() && stack.is(ModItems.CAR_TRUNK.get()) ? HAS_TRUNK : null;
 	}
 
-	/** Удары снимают по одной детали: багажник, капот, двигатель, лобовое стекло, кузов, руль, сиденья, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают по одной детали: багажник, капот, двигатель, лобовое, заднее и боковые стёкла, кузов, руль, сиденья, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -627,6 +665,15 @@ public class CarEntity extends Entity {
 				entityData.set(HAS_WINDSHIELD, false);
 				playSound(SoundEvents.GLASS_BREAK, 1, 1);
 				drop(drop, ModItems.WINDSHIELD.get());
+			} else if (hasRearWindow()) {
+				entityData.set(HAS_REAR_WINDOW, false);
+				playSound(SoundEvents.GLASS_BREAK, 1, 1);
+				drop(drop, ModItems.REAR_WINDOW.get());
+			} else if (sideWindowCount() > 0) {
+				boolean rear = entityData.get(SIDE_WINDOWS) > FRONT_PLACES;
+				removeLast(SIDE_WINDOWS);
+				playSound(SoundEvents.GLASS_BREAK, 1, 1);
+				drop(drop, (rear ? ModItems.REAR_SIDE_WINDOW : ModItems.FRONT_SIDE_WINDOW).get());
 			} else if (hasBody()) {
 				setBody(false);
 				drop(drop, ModItems.CAR_BODY.get());
@@ -757,12 +804,14 @@ public class CarEntity extends Entity {
 		entityData.set(HAS_AXLES, tag.getBoolean("Axles"));
 		entityData.set(WHEELS, (byte) (tag.getByte("Wheels") & 15));
 		entityData.set(SEATS, (byte) (tag.getByte("Seats") & 15));
+		entityData.set(SIDE_WINDOWS, (byte) (tag.getByte("SideWindows") & 15));
 		for (int seat = 0; seat < SEATS_COUNT; seat++) {
 			savedRiders[seat] = tag.hasUUID("Rider" + seat) ? tag.getUUID("Rider" + seat) : null;
 		}
 		entityData.set(HAS_ENGINE, tag.getBoolean("Engine"));
 		entityData.set(HAS_STEERING_WHEEL, tag.getBoolean("SteeringWheel"));
 		entityData.set(HAS_WINDSHIELD, tag.getBoolean("Windshield"));
+		entityData.set(HAS_REAR_WINDOW, tag.getBoolean("RearWindow"));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
 		entityData.set(TRUNK_OPEN, tag.getBoolean("TrunkOpen"));
 	}
@@ -775,6 +824,7 @@ public class CarEntity extends Entity {
 		tag.putBoolean("Axles", hasAxles());
 		tag.putByte("Wheels", entityData.get(WHEELS));
 		tag.putByte("Seats", entityData.get(SEATS));
+		tag.putByte("SideWindows", entityData.get(SIDE_WINDOWS));
 		for (Entity rider : getPassengers()) {
 			int seat = seatOf(rider);
 			if (seat >= 0) {
@@ -784,6 +834,7 @@ public class CarEntity extends Entity {
 		tag.putBoolean("Engine", hasEngine());
 		tag.putBoolean("SteeringWheel", hasSteeringWheel());
 		tag.putBoolean("Windshield", hasWindshield());
+		tag.putBoolean("RearWindow", hasRearWindow());
 		tag.putBoolean("HoodOpen", isHoodOpen());
 		tag.putBoolean("TrunkOpen", isTrunkOpen());
 	}

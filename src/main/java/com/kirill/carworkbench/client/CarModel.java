@@ -41,6 +41,9 @@ final class CarModel {
 	static final CarModel ENGINE = engine();
 	static final CarModel BODY = body();
 	static final CarModel WINDSHIELD = windshield();
+	static final CarModel REAR_WINDOW = rearWindow();
+	/** Номера боковых стёкол те же, что в CarEntity. */
+	static final CarModel[] SIDE_WINDOWS = {sideWindow(0), sideWindow(1), sideWindow(2), sideWindow(3)};
 	/** Петли крышек у салона: высота и место по длине. */
 	static final float HINGE_Y = 0.9F, HOOD_HINGE_Z = 0.78F, TRUNK_HINGE_Z = -1.12F;
 	static final CarModel HOOD = lid(0.78F, 1.94F, 0.78F, 1.84F);
@@ -262,6 +265,23 @@ final class CarModel {
 	private static CarModel windshield() {
 		CarModel m = new CarModel();
 		m.quad(GLASS, new Vector3f(0, 1, 0), new Vector3f(-0.83F, 0.91F, 0.709F), new Vector3f(0.83F, 0.91F, 0.709F), new Vector3f(0.62F, 1.42F, 0.19F), new Vector3f(-0.62F, 1.42F, 0.19F));
+		return m;
+	}
+
+	/** Заднее стекло от перегородки багажника до крыши, с наклоном задних стоек. */
+	private static CarModel rearWindow() {
+		CarModel m = new CarModel();
+		m.quad(GLASS, new Vector3f(0, 1, 0), new Vector3f(0.83F, 0.91F, -1.08F), new Vector3f(-0.83F, 0.91F, -1.08F), new Vector3f(-0.62F, 1.42F, -0.776F), new Vector3f(0.62F, 1.42F, -0.776F));
+		return m;
+	}
+
+	/** Боковое стекло в плоскости стоек: переднее скошено вперёд вдоль лобового, заднее назад вдоль задней стойки. Края заходят в стойки. */
+	private static CarModel sideWindow(int window) {
+		CarModel m = new CarModel();
+		float side = Math.signum(CarEntity.sideWindowX(window));
+		// Передний и задний край внизу, потом вверху.
+		float[] z = window < 2 ? new float[] {0.715F, -0.14F, 0.17F, -0.14F} : new float[] {-0.20F, -0.825F, -0.20F, -0.507F};
+		m.quad(GLASS, new Vector3f(0, 1, 0), new Vector3f(side * 0.86F, 0.885F, z[1]), new Vector3f(side * 0.86F, 0.885F, z[0]), new Vector3f(side * 0.634F, 1.42F, z[2]), new Vector3f(side * 0.634F, 1.42F, z[3]));
 		return m;
 	}
 
