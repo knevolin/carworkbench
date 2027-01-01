@@ -228,6 +228,16 @@ def car_trunk(d):
     d.rectangle((15, 18, 16, 18), fill=(62, 66, 74))
 
 
+def windshield(d):
+    """Лобовое стекло: кверху уже, железная рамка и голубое стекло, как в рецепте."""
+    metal, light, edge = (158, 164, 172), (214, 219, 226), (52, 55, 62)
+    d.polygon(((7, 6), (24, 6), (30, 25), (1, 25)), fill=metal, outline=edge)
+    d.line((8, 7, 23, 7), fill=light)
+    d.polygon(((9, 9), (22, 9), (26, 22), (5, 22)), fill=(176, 216, 232, 200), outline=edge)
+    for x in (9, 12, 16):
+        d.line((x, 21, x + 5, 10), fill=(236, 248, 255, 230))
+
+
 def car_axles(d):
     """Оси с валом сверху, 32x32: вал вдоль машины, на концах осей ступицы."""
     metal, light, dark, edge = (158, 164, 172), (214, 219, 226), (104, 110, 118), (52, 55, 62)
@@ -261,6 +271,11 @@ def car():
     d.rectangle((22, 37, 25, 42), fill=(36, 78, 170), outline=chrome)
     d.rectangle((32, 32, 47, 47), fill=(240, 242, 245), outline=(120, 124, 132))
     d.rectangle((35, 37, 44, 42), fill=(60, 80, 140))
+    # Стекло: полупрозрачное, с двумя бликами наискосок.
+    d.rectangle((48, 48, 63, 63), fill=(190, 225, 240, 56))
+    for x, width in ((52, 2), (57, 1)):
+        d.line((x, 63, x + 6, 48), fill=(240, 250, 255, 96), width=width)
+    d.rectangle((48, 48, 63, 63), outline=(150, 190, 210, 90))
     save(img, "entity/car")
 
 
@@ -307,7 +322,7 @@ if __name__ == "__main__":
         item(part.__name__, part)
     for name in ("car_body", "car_side"):
         item(name, crown_victoria, 32)
-    for part in (car_bottom, car_hood, car_trunk, car_axles):
+    for part in (car_bottom, car_hood, car_trunk, windshield, car_axles):
         item(part.__name__, part, 32)
     car()
     top()

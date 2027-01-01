@@ -75,6 +75,7 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Float> STEER = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.FLOAT);
 	private static final EntityDataAccessor<Boolean> HAS_ENGINE = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HAS_STEERING_WHEEL = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Boolean> HAS_WINDSHIELD = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 
 	/** Границы отсеков по длине машины от её центра, перед в сторону плюса. */
 	private static final double HOOD_FROM = 0.72, TRUNK_TO = -1.12;
@@ -129,6 +130,7 @@ public class CarEntity extends Entity {
 		entityData.define(SEATS, (byte) 0);
 		entityData.define(HAS_ENGINE, false);
 		entityData.define(HAS_STEERING_WHEEL, false);
+		entityData.define(HAS_WINDSHIELD, false);
 	}
 
 	public boolean hasBody() {
@@ -157,6 +159,10 @@ public class CarEntity extends Entity {
 
 	public boolean hasSteeringWheel() {
 		return entityData.get(HAS_STEERING_WHEEL);
+	}
+
+	public boolean hasWindshield() {
+		return entityData.get(HAS_WINDSHIELD);
 	}
 
 	public boolean hasWheel(int wheel) {
@@ -556,7 +562,7 @@ public class CarEntity extends Entity {
 		}
 		if (!level().isClientSide) {
 			entityData.set(part, true);
-			playSound(SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
+			playSound(part == HAS_WINDSHIELD ? SoundEvents.GLASS_PLACE : SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
 			if (!player.getAbilities().instabuild) {
 				stack.shrink(1);
 			}
@@ -564,7 +570,7 @@ public class CarEntity extends Entity {
 		return InteractionResult.sidedSuccess(level().isClientSide);
 	}
 
-	/** Какую деталь ставит этот предмет. Капот и багажник держатся на кузове, без него их не поставить. */
+	/** Какую деталь ставит этот предмет. Капот, багажник и лобовое стекло держатся на кузове, без него их не поставить. */
 	private EntityDataAccessor<Boolean> partFor(ItemStack stack) {
 		if (stack.is(ModItems.CAR_BODY.get())) {
 			return HAS_BODY;
@@ -581,13 +587,16 @@ public class CarEntity extends Entity {
 		if (stack.is(ModItems.ENGINE.get()) && (!hasHood() || isHoodOpen())) {
 			return HAS_ENGINE;
 		}
+		if (hasBody() && stack.is(ModItems.WINDSHIELD.get())) {
+			return HAS_WINDSHIELD;
+		}
 		if (hasBody() && stack.is(ModItems.CAR_HOOD.get())) {
 			return HAS_HOOD;
 		}
 		return hasBody() && stack.is(ModItems.CAR_TRUNK.get()) ? HAS_TRUNK : null;
 	}
 
-	/** Удары снимают по одной детали: багажник, капот, двигатель, кузов, руль, сиденья, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают по одной детали: багажник, капот, двигатель, лобовое стекло, кузов, руль, сиденья, колёса, оси, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -614,6 +623,10 @@ public class CarEntity extends Entity {
 			} else if (hasEngine()) {
 				entityData.set(HAS_ENGINE, false);
 				drop(drop, ModItems.ENGINE.get());
+			} else if (hasWindshield()) {
+				entityData.set(HAS_WINDSHIELD, false);
+				playSound(SoundEvents.GLASS_BREAK, 1, 1);
+				drop(drop, ModItems.WINDSHIELD.get());
 			} else if (hasBody()) {
 				setBody(false);
 				drop(drop, ModItems.CAR_BODY.get());
@@ -749,6 +762,7 @@ public class CarEntity extends Entity {
 		}
 		entityData.set(HAS_ENGINE, tag.getBoolean("Engine"));
 		entityData.set(HAS_STEERING_WHEEL, tag.getBoolean("SteeringWheel"));
+		entityData.set(HAS_WINDSHIELD, tag.getBoolean("Windshield"));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
 		entityData.set(TRUNK_OPEN, tag.getBoolean("TrunkOpen"));
 	}
@@ -769,6 +783,7 @@ public class CarEntity extends Entity {
 		}
 		tag.putBoolean("Engine", hasEngine());
 		tag.putBoolean("SteeringWheel", hasSteeringWheel());
+		tag.putBoolean("Windshield", hasWindshield());
 		tag.putBoolean("HoodOpen", isHoodOpen());
 		tag.putBoolean("TrunkOpen", isTrunkOpen());
 	}

@@ -453,6 +453,8 @@ public final class CarWorkbenchGameTest {
 		}
 		// Оси занимают 10x4: три положения.
 		helper.assertTrue(Integer.valueOf(3).equals(positions.remove(ModItems.CAR_AXLES.get())), "axles must fit in 3 positions");
+		// Лобовое стекло занимает 6x4: семь положений.
+		helper.assertTrue(Integer.valueOf(7).equals(positions.remove(ModItems.WINDSHIELD.get())), "windshield must fit in 7 positions");
 		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
 		// У сиденья тоже два: 3x3 с шерстью (20 положений) и 2x4 из кожи и самородков (11 положений).
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 31,
@@ -990,6 +992,60 @@ public final class CarWorkbenchGameTest {
 		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(steering));
 		clickSeat(car, player, 1);
 		helper.assertTrue(car.hasSteeringWheel() && player.getMainHandItem().getCount() == 1, "creative must mount and keep the steering wheel");
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Лобовое стекло одно и ставится только в кузов. Сохраняется и снимается после двигателя, но раньше кузова. */
+	@GameTest(template = "empty")
+	public static void windshieldGoesInBody(GameTestHelper helper) {
+		Item glass = ModItems.WINDSHIELD.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		Vec3 front = new Vec3(0, 0, 3.5);
+		Vec3 window = new Vec3(0, 0.5, 0.5);
+		for (float yaw : new float[] {-90, 0, 90, 180}) {
+			String where = ", yaw " + yaw;
+			car.setYRot(yaw);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SEAT.get()));
+			clickSeat(car, player, 1);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(glass, 2));
+			clickCar(car, player, front, window);
+			helper.assertTrue(!car.hasWindshield() && player.getMainHandItem().getCount() == 2 && !player.isPassenger(), "windshield needs the body" + where);
+			for (Item part : List.of(ModItems.CAR_BODY.get(), ModItems.ENGINE.get(), ModItems.CAR_HOOD.get())) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+				clickSeat(car, player, 0);
+			}
+			helper.assertTrue(car.hasEngine() && car.hasHood(), "car must be prepared" + where);
+			AABB box = car.getBoundingBox();
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(glass, 2));
+			clickCar(car, player, front, window);
+			helper.assertTrue(car.hasWindshield() && player.getMainHandItem().getCount() == 1 && car.getBoundingBox().equals(box) && !car.isHoodOpen(), "windshield must be mounted and keep the hood" + where);
+			clickSeat(car, player, 1);
+			helper.assertTrue(player.getMainHandItem().getCount() == 1 && !player.isPassenger(), "second windshield must not be spent" + where);
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.hasWindshield() && loaded.hasBody(), "windshield must survive saving" + where);
+			saved.remove("Windshield");
+			loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(!loaded.hasWindshield() && loaded.hasBody() && loaded.seatCount() == 1, "old cars must load without the windshield" + where);
+
+			player.getInventory().clearContent();
+			clickSeat(car, player, 1);
+			helper.assertTrue(car.seatOf(player) == 1, "windshield must not stop the player from sitting" + where);
+			leave(player);
+			for (Item part : List.of(ModItems.CAR_HOOD.get(), ModItems.ENGINE.get(), glass, ModItems.CAR_BODY.get(), ModItems.SEAT.get())) {
+				car.hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(part)), "must drop " + part + ", got " + dropsOf(helper) + where);
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(!car.hasWindshield() && !car.hasBody() && !car.isRemoved(), "only the bottom must stay" + where);
+		}
 		car.discard();
 		finish(helper, player);
 	}

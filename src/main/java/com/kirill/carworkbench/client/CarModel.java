@@ -17,7 +17,7 @@ import org.joml.Vector3f;
  */
 final class CarModel {
 	private static final int SILVER = 0, LIGHT = 1, DARK = 2, STEEL = 3, STEEL_DARK = 4, BLACK = 5, CHROME = 6, HEADLIGHT = 7;
-	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11, RED = 12, LEATHER = 13, LEATHER_LIGHT = 14;
+	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11, RED = 12, LEATHER = 13, LEATHER_LIGHT = 14, GLASS = 15;
 	/** Плиток в ряду текстуры. */
 	private static final int TILES = 4;
 
@@ -40,6 +40,7 @@ final class CarModel {
 	static final float HUB_Y = 0.47F;
 	static final CarModel ENGINE = engine();
 	static final CarModel BODY = body();
+	static final CarModel WINDSHIELD = windshield();
 	/** Петли крышек у салона: высота и место по длине. */
 	static final float HINGE_Y = 0.9F, HOOD_HINGE_Z = 0.78F, TRUNK_HINGE_Z = -1.12F;
 	static final CarModel HOOD = lid(0.78F, 1.94F, 0.78F, 1.84F);
@@ -254,6 +255,13 @@ final class CarModel {
 		m.pillar(0.72F, 0.80F, 0.14F, 0.22F);
 		m.pillar(-0.22F, -0.12F, -0.22F, -0.12F);
 		m.pillar(-1.14F, -0.84F, -0.80F, -0.50F);
+		return m;
+	}
+
+	/** Плоское стекло от перегородки до крыши с тем же наклоном, что у передних стоек в body. Края чуть заходят в стойки, чтобы не было щелей. */
+	private static CarModel windshield() {
+		CarModel m = new CarModel();
+		m.quad(GLASS, new Vector3f(0, 1, 0), new Vector3f(-0.83F, 0.91F, 0.709F), new Vector3f(0.83F, 0.91F, 0.709F), new Vector3f(0.62F, 1.42F, 0.19F), new Vector3f(-0.62F, 1.42F, 0.19F));
 		return m;
 	}
 

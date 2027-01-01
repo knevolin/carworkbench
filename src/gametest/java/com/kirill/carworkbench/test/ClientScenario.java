@@ -139,6 +139,8 @@ public final class ClientScenario {
 			// Раскладка со снимка экрана пользователя, один в один.
 			bigPart("car-side.png", ModItems.CAR_SIDE.get(), "    IIIII   " + "   I  I  I  " + " IIIIIIIIII " + " I  IIII  I ");
 			bigPart("car-hood.png", ModItems.CAR_HOOD.get(), " ".repeat(12) + " IIII       " + " I          ");
+			// Раскладка со снимка экрана пользователя, один в один.
+			bigPart("windshield-craft.png", ModItems.WINDSHIELD.get(), "    NNNN    " + "   NGGGGN   " + "   NGGGGN   " + "    NNNN    ");
 			bigPart("car-trunk.png", ModItems.CAR_TRUNK.get(), " ".repeat(12) + "        III " + "          I ");
 			bigPart("car-axles-craft.png", ModItems.CAR_AXLES.get(), " I        I " + " IIIIIIIIII " + " I        I " + " I        I ");
 			// Раскладка со снимка экрана пользователя, один в один.
@@ -288,6 +290,11 @@ public final class ClientScenario {
 		waitFor(() -> clientCar().hasBody() && MC.player.getMainHandItem().isEmpty(), 10);
 		sleepTicks(20);
 		mountSeats(4, 4);
+		command("item replace entity @s weapon.mainhand with carworkbench:windshield");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.WINDSHIELD.get()), 15);
+		sleepTicks(5);
+		press(MC.options.keyUse);
+		waitFor(() -> clientCar().hasWindshield() && MC.player.getMainHandItem().isEmpty(), 10);
 		sleepTicks(20);
 		screenshot("car-side-view.png");
 		sitInCar(center, stand);
@@ -354,13 +361,13 @@ public final class ClientScenario {
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		sleepTicks(20);
-		// Багажник, капот, двигатель, кузов, руль, четыре сиденья, четыре колеса, оси, дно.
-		for (int hit = 0; hit < 15; hit++) {
+		// Багажник, капот, двигатель, лобовое стекло, кузов, руль, четыре сиденья, четыре колеса, оси, дно.
+		for (int hit = 0; hit < 16; hit++) {
 			int done = hit;
 			press(MC.options.keyAttack);
 			sleepTicks(10);
-			waitFor(() -> done == 14 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasBody() == done < 3
-					&& clientCar().hasSteeringWheel() == done < 4 && clientCar().seatCount() == Math.max(0, Math.min(4, 8 - done)) && clientCar().wheelCount() == Math.max(0, Math.min(4, 12 - done)) && clientCar().hasAxles() == done < 13, 5);
+			waitFor(() -> done == 15 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasWindshield() == done < 3 && clientCar().hasBody() == done < 4
+					&& clientCar().hasSteeringWheel() == done < 5 && clientCar().seatCount() == Math.max(0, Math.min(4, 9 - done)) && clientCar().wheelCount() == Math.max(0, Math.min(4, 13 - done)) && clientCar().hasAxles() == done < 14, 5);
 		}
 	}
 
@@ -608,7 +615,7 @@ public final class ClientScenario {
 		int iron = (int) pattern.chars().filter(symbol -> symbol == 'I').count();
 		command("clear @s");
 		command("item replace entity @s hotbar.0 with iron_ingot 64");
-		command("item replace entity @s hotbar.1 with glass_pane 4");
+		command("item replace entity @s hotbar.1 with glass_pane " + Math.max(1, pattern.chars().filter(cell -> cell == 'G').count()));
 		// Остального выдаём ровно столько, сколько нужно.
 		String symbols = "IGCPSRLN";
 		List<String> extra = List.of("copper_ingot", "gunpowder", "string", "redstone", "leather", "iron_nugget");
@@ -715,9 +722,9 @@ public final class ClientScenario {
 		});
 		Thread.sleep(1000);
 		waitFor(() -> MC.getOverlay() == null, 60);
-		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
 				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
-		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Оси с валом, Железный брус, Дно машины"), "russian part names, got " + parts);
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Оси с валом, Железный брус, Дно машины"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
 		command("setblock " + at(pos) + " carworkbench:car_workbench");

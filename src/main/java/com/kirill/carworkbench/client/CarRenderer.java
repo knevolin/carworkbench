@@ -64,6 +64,10 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 		if (car.hasTrunk()) {
 			lid(CarModel.TRUNK, CarModel.TRUNK_HINGE_Z, 70 * car.trunkSwing.get(partialTick), poseStack, buffer, light);
 		}
+		// Стекло последним: сквозь него видно уже нарисованный салон. Глубину этот способ не записывает, поэтому за стеклом видно и сидящих, и воду.
+		if (car.hasWindshield()) {
+			CarModel.WINDSHIELD.render(poseStack.last(), buffers.getBuffer(RenderType.entityNoOutline(TEXTURE)), light);
+		}
 		poseStack.popPose();
 		super.render(car, yaw, partialTick, poseStack, buffers, light);
 	}
