@@ -1141,6 +1141,210 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Газ, тормоз, задний ход и руль. Едет только водитель и только на собранной машине. */
+	@GameTest(template = "empty")
+	public static void carDrives(GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		arena(helper, Blocks.STONE);
+		for (float yaw : new float[] {0, -90, 37, 200}) {
+			String where = ", yaw " + yaw;
+			CarEntity car = carInArena(helper, yaw, "Engine");
+			helper.assertTrue(player.startRiding(car, true) && car.seatOf(player) == CarEntity.DRIVER_SEAT, "driver must sit" + where);
+			Vec3 start = car.position();
+			drive(car, player, 1, 0, 40);
+			helper.assertTrue(car.position().equals(start), "must not drive without the engine" + where);
+			leave(player);
+
+			car = carInArena(helper, yaw, "");
+			player.startRiding(car, true);
+			drive(car, player, 0, 1, 20);
+			helper.assertTrue(car.position().equals(start) && car.getYRot() == yaw, "must not turn in place" + where);
+			drive(car, player, 0, 0, 10);
+			drive(car, player, 1, 0, 25);
+			Vec3 path = car.position().subtract(start).yRot(yaw * Mth.DEG_TO_RAD);
+			helper.assertTrue(path.z > 4 && Math.abs(path.x) < 0.01 && Math.abs(path.y) < 1.0E-4 && car.getSpeed() > 0.4 && car.getSpeed() <= CAR_SPEED_LIMIT, "must drive straight ahead, got " + path + where);
+			player.zza = 0;
+			helper.assertTrue(Math.abs(player.getEyeY() - car.getY() - CarEntity.RIDER_EYES - CarEntity.WHEELS_LIFT) < 1.0E-4 && player.position().distanceTo(car.position()) < 2, "driver must move with the car" + where);
+			drive(car, player, -1, 0, 12);
+			helper.assertTrue(Math.abs(car.getSpeed()) < 0.05, "must brake, got " + car.getSpeed() + where);
+			Vec3 stop = car.position();
+			drive(car, player, -1, 0, 20);
+			helper.assertTrue(car.position().subtract(stop).yRot(yaw * Mth.DEG_TO_RAD).z < -2 && car.getSpeed() >= -0.2501, "must drive back slowly" + where);
+			leave(player);
+
+			for (int side : new int[] {1, -1}) {
+				car = carInArena(helper, yaw, "");
+				player.startRiding(car, true);
+				drive(car, player, 1, side, 20);
+				float turn = Mth.wrapDegrees(car.getYRot() - yaw);
+				helper.assertTrue(turn * side < -15, "A must turn left and D right, got " + turn + where);
+				helper.assertTrue(Math.abs(Mth.wrapDegrees(player.getYRot() - car.getYRot())) <= 105.01, "driver must turn with the car" + where);
+				double speed = car.getSpeed();
+				leave(player);
+				Vec3 left = car.position();
+				drive(car, player, 1, 0, 20);
+				helper.assertTrue(speed > 0.3 && car.getSpeed() == 0 && car.position().distanceTo(left) < 2, "car without a driver must stop" + where);
+			}
+			car = carInArena(helper, yaw, "");
+			ServerPlayer driver = player(helper);
+			driver.startRiding(car, true);
+			player.startRiding(car, true);
+			drive(car, player, 1, 0, 20);
+			helper.assertTrue(car.seatOf(player) != CarEntity.DRIVER_SEAT && car.position().equals(start), "passenger must not drive" + where);
+			leave(player);
+			leave(driver);
+			driver.server.getPlayerList().remove(driver);
+		}
+		arena(helper, Blocks.AIR);
+		finish(helper, player);
+	}
+
+	/** Стена останавливает, на блок машина заезжает, с края падает, моба отталкивает. Случайная езда между столбами никогда не заводит в блок. */
+	@GameTest(template = "empty")
+	public static void carMeetsObstacles(GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		BlockPos middle = arenaFloor(helper).offset(0, 0, 150);
+		arena(helper, middle, Blocks.STONE);
+		var level = helper.getLevel();
+		for (int height = 1; height <= 2; height++) {
+			for (int x = -4; x <= 4; x++) {
+				for (int z = 7; z <= 9; z++) {
+					for (int y = 1; y <= height; y++) {
+						level.setBlockAndUpdate(middle.offset(x, y, z), Blocks.STONE.defaultBlockState());
+					}
+				}
+			}
+			CarEntity car = carAt(helper, middle, 0, "");
+			player.startRiding(car, true);
+			double ground = car.getY();
+			drive(car, player, 1, 0, 24);
+			if (height == 1) {
+				helper.assertTrue(Math.abs(car.getY() - ground - 1) < 1.0E-4, "must climb one block, got " + (car.getY() - ground));
+				drive(car, player, 1, 0, 22);
+				helper.assertTrue(Math.abs(car.getY() - ground) < 1.0E-4, "must come down behind the step, got " + (car.getY() - ground));
+			} else {
+				double nose = car.getZ() + CarEntity.LENGTH / 2 - middle.getZ();
+				helper.assertTrue(car.getY() == ground && nose > 6.8 && nose < 7.1 && car.getSpeed() == 0, "wall must stop the car, nose at " + nose);
+				drive(car, player, -1, 0, 20);
+				helper.assertTrue(car.getZ() + CarEntity.LENGTH / 2 - middle.getZ() < nose - 1, "must back off from the wall");
+			}
+			leave(player);
+		}
+
+		// Моб на пути: отталкивается и остаётся цел.
+		CarEntity ram = carAt(helper, middle, 180, "");
+		var pig = EntityType.PIG.create(level);
+		pig.setPos(ram.position().add(0, 0, -6));
+		level.addFreshEntity(pig);
+		player.startRiding(ram, true);
+		float health = pig.getHealth();
+		boolean pushed = false;
+		for (int tick = 0; tick < 25; tick++) {
+			drive(ram, player, 1, 0, 1);
+			pushed |= pig.getDeltaMovement().z < -0.3;
+			pig.tick();
+		}
+		helper.assertTrue(pushed && pig.getHealth() == health && pig.isAlive(), "pig must be pushed and not hurt");
+		pig.discard();
+		leave(player);
+
+		RandomSource random = RandomSource.create(7);
+		for (int pillar = 0; pillar < 25; pillar++) {
+			BlockPos pos = middle.offset(random.nextInt(37) - 18, 1, random.nextInt(37) - 18);
+			if (pos.distSqr(middle) > 30) {
+				level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+				if (random.nextBoolean()) {
+					level.setBlockAndUpdate(pos.above(), Blocks.STONE.defaultBlockState());
+				}
+			}
+		}
+		CarEntity car = carAt(helper, middle, 0, "");
+		player.startRiding(car, true);
+		double way = 0;
+		float gas = 1;
+		float wheel = 0;
+		for (int tick = 0; tick < 4000; tick++) {
+			if (tick % 15 == 0) {
+				gas = random.nextInt(4) == 0 ? -1 : 1;
+				wheel = random.nextInt(3) - 1;
+			}
+			Vec3 before = car.position();
+			drive(car, player, gas, wheel, 1);
+			way += car.position().distanceTo(before);
+			helper.assertTrue(car.isClearOfBlocks(), "car is inside a block on tick " + tick + " at " + car.position().subtract(Vec3.atLowerCornerOf(middle)) + ", yaw " + car.getYRot());
+			helper.assertTrue(car.getY() > middle.getY() + 0.99 && Math.abs(car.getX() - middle.getX()) < 21 && Math.abs(car.getZ() - middle.getZ()) < 21, "car must stay in the arena");
+		}
+		LogUtils.getLogger().info("CW random driving: {} blocks", way);
+		helper.assertTrue(way > 200, "car must really drive, got " + way);
+		leave(player);
+
+		// С края площадки машина падает.
+		arena(helper, middle, Blocks.AIR);
+		double top = car.getY();
+		drive(car, player, 0, 0, 20);
+		helper.assertTrue(car.getY() < top - 3, "car must fall without the ground");
+		finish(helper, player);
+	}
+
+	private static final double CAR_SPEED_LIMIT = 0.8001;
+	/** Площадка в небе, выше гор и остальных тестов: машине нужно больше места, чем есть в обычном тесте. */
+	private static BlockPos arenaFloor(GameTestHelper helper) {
+		return helper.absolutePos(BlockPos.ZERO).atY(200);
+	}
+
+	private static void arena(GameTestHelper helper, Block block) {
+		arena(helper, arenaFloor(helper), block);
+	}
+
+	/** Пол 41x41 и борт высотой три блока. Воздух вместо камня убирает всё, что внутри. */
+	private static void arena(GameTestHelper helper, BlockPos middle, Block block) {
+		for (int x = -20; x <= 20; x++) {
+			for (int z = -20; z <= 20; z++) {
+				boolean wall = Math.abs(x) == 20 || Math.abs(z) == 20;
+				for (int y = 0; y <= 3; y++) {
+					if (y == 0 || wall || block == Blocks.AIR) {
+						helper.getLevel().setBlock(middle.offset(x, y, z), block.defaultBlockState(), 2);
+					}
+				}
+			}
+		}
+	}
+
+	private static CarEntity carInArena(GameTestHelper helper, float yaw, String without) {
+		return carAt(helper, arenaFloor(helper), yaw, without);
+	}
+
+	/** Собранная машина на полу площадки. Деталь without не поставлена. */
+	private static CarEntity carAt(GameTestHelper helper, BlockPos floor, float yaw, String without) {
+		CarEntity car = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+		CompoundTag parts = new CompoundTag();
+		for (String part : List.of("Body", "Axles", "Engine", "SteeringWheel")) {
+			parts.putBoolean(part, !part.equals(without));
+		}
+		parts.putByte("Wheels", (byte) 15);
+		parts.putByte("Seats", (byte) 15);
+		CompoundTag tag = new CompoundTag();
+		car.saveWithoutId(tag);
+		car.load(tag.merge(parts));
+		car.setPos(floor.getX() + 0.5, floor.getY() + 1, floor.getZ() + 0.5);
+		car.setYRot(yaw);
+		// Один тик, чтобы машина почувствовала землю.
+		car.tick();
+		return car;
+	}
+
+	/** Держит клавиши столько тиков. Вперёд и влево – больше нуля. */
+	private static void drive(CarEntity car, ServerPlayer player, float gas, float wheel, int ticks) {
+		for (int tick = 0; tick < ticks; tick++) {
+			player.zza = gas;
+			player.xxa = wheel;
+			car.tick();
+			if (player.getVehicle() == car) {
+				car.positionRider(player);
+			}
+		}
+	}
+
 	/** Выходит из машины и ждёт три секунды: раньше игра не даёт снова сесть. */
 	private static void leave(ServerPlayer player) {
 		player.stopRiding();

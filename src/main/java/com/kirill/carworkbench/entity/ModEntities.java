@@ -17,6 +17,8 @@ public final class ModEntities {
 			() -> EntityType.Builder.<CarEntity>of(CarEntity::new, MobCategory.MISC)
 					.sized(CarEntity.WIDTH, CarEntity.BODY_HEIGHT)
 					.clientTrackingRange(10)
+					// Положение каждый тик: машина быстрая.
+					.updateInterval(1)
 					.fireImmune()
 					.build("car"));
 

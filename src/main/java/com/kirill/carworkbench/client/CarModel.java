@@ -30,7 +30,14 @@ final class CarModel {
 	static final CarModel[] WHEELS = {wheel(0), wheel(1), wheel(2), wheel(3)};
 	/** Номера сидений те же, что в CarEntity. */
 	static final CarModel[] SEATS = {seat(0), seat(1), seat(2), seat(3)};
+	/** Руль вращается вокруг своей середины, ось наклонена к водителю. Перед смотрит в сторону +Z, значит левая сторона – это +X. */
+	static final Vector3f STEERING_CENTER = new Vector3f(CarEntity.seatX(CarEntity.DRIVER_SEAT), 0.84F, 0.50F);
+	private static final Tilted STEERING_PLANE = new Tilted(STEERING_CENTER, 30);
+	static final Vector3f STEERING_AXIS = STEERING_PLANE.point(0, 0, 1).sub(STEERING_CENTER);
+	static final CarModel STEERING_COLUMN = steeringColumn();
 	static final CarModel STEERING_WHEEL = steeringWheel();
+	/** Высота середины колёс. */
+	static final float HUB_Y = 0.47F;
 	static final CarModel ENGINE = engine();
 	static final CarModel BODY = body();
 	/** Петли крышек у салона: высота и место по длине. */
@@ -104,13 +111,10 @@ final class CarModel {
 		return m;
 	}
 
-	/** Руль перед левым передним сиденьем, как на картинке предмета: чёрный обод, три спицы и красный значок. Держится на стойке от дна, поэтому стоит и без кузова. */
+	/** Руль перед левым передним сиденьем, как на картинке предмета: чёрный обод, три спицы и красный значок. */
 	private static CarModel steeringWheel() {
 		CarModel m = new CarModel();
-		// Перед смотрит в сторону +Z, значит левая сторона – это +X.
-		float x = CarEntity.seatX(1);
-		m.frustum(STEEL_DARK, 0.36F, 0.82F, new float[] {x - 0.025F, x + 0.025F, 0.60F, 0.65F}, new float[] {x - 0.02F, x + 0.02F, 0.515F, 0.555F});
-		Tilted wheel = new Tilted(new Vector3f(x, 0.84F, 0.50F), 30);
+		Tilted wheel = STEERING_PLANE;
 		int sides = 12;
 		for (int i = 0; i < sides; i++) {
 			Vector3f[] c = new Vector3f[8];
@@ -125,6 +129,14 @@ final class CarModel {
 		m.tilted(STEEL, wheel, -0.014F, 0.014F, -0.115F, -0.014F, -0.008F, 0.008F);
 		m.tilted(DARK, wheel, -0.035F, 0.035F, -0.035F, 0.035F, -0.02F, 0.018F);
 		m.tilted(RED, wheel, -0.018F, 0.018F, -0.018F, 0.018F, 0.018F, 0.024F);
+		return m;
+	}
+
+	/** Стойка руля от дна: с ней руль держится и без кузова. */
+	private static CarModel steeringColumn() {
+		CarModel m = new CarModel();
+		float x = STEERING_CENTER.x;
+		m.frustum(STEEL_DARK, 0.36F, 0.82F, new float[] {x - 0.025F, x + 0.025F, 0.60F, 0.65F}, new float[] {x - 0.02F, x + 0.02F, 0.515F, 0.555F});
 		return m;
 	}
 
@@ -167,9 +179,16 @@ final class CarModel {
 		CarModel m = new CarModel();
 		float side = Math.signum(CarEntity.wheelX(wheel));
 		float z = CarEntity.wheelZ(wheel);
-		float y = 0.47F;
+		float y = HUB_Y;
 		m.cylinder(BLACK, side * 0.65F, side * 0.855F, y, z, y - GROUND + CarEntity.WHEELS_LIFT);
 		m.cylinder(SILVER, side * 0.64F, side * 0.865F, y, z, 0.23F);
+		// Болты на диске: без них не видно, что колесо крутится.
+		for (int bolt = 0; bolt < 5; bolt++) {
+			double angle = 2 * Math.PI * bolt / 5;
+			float boltY = y + 0.15F * (float) Math.cos(angle);
+			float boltZ = z + 0.15F * (float) Math.sin(angle);
+			m.box(DARK, side * 0.86F, side * 0.873F, boltY - 0.03F, boltY + 0.03F, boltZ - 0.03F, boltZ + 0.03F);
+		}
 		return m;
 	}
 

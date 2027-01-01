@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import org.joml.Vector3f;
 
 /** Рисует дно и установленные на него детали. */
 public class CarRenderer extends EntityRenderer<CarEntity> {
@@ -36,11 +37,18 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 		}
 		for (int wheel = 0; wheel < CarEntity.WHEELS_COUNT; wheel++) {
 			if (car.hasWheel(wheel)) {
-				CarModel.WHEELS[wheel].render(poseStack.last(), buffer, light);
+				wheel(wheel, car.getSpin(partialTick), car.getSteer(partialTick), poseStack, buffer, light);
 			}
 		}
 		if (car.hasSteeringWheel()) {
+			CarModel.STEERING_COLUMN.render(poseStack.last(), buffer, light);
+			Vector3f center = CarModel.STEERING_CENTER;
+			poseStack.pushPose();
+			poseStack.translate(center.x, center.y, center.z);
+			poseStack.mulPose(Axis.of(CarModel.STEERING_AXIS).rotationDegrees(100 * car.getSteer(partialTick)));
+			poseStack.translate(-center.x, -center.y, -center.z);
 			CarModel.STEERING_WHEEL.render(poseStack.last(), buffer, light);
+			poseStack.popPose();
 		}
 		for (int seat = 0; seat < CarEntity.SEATS_COUNT; seat++) {
 			if (car.hasSeat(seat)) {
@@ -58,6 +66,21 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 		}
 		poseStack.popPose();
 		super.render(car, yaw, partialTick, poseStack, buffers, light);
+	}
+
+	/** Колесо катится вокруг ступицы, переднее ещё и поворачивается вслед за рулём. */
+	private static void wheel(int wheel, float spin, float steer, PoseStack poseStack, VertexConsumer buffer, int light) {
+		float x = CarEntity.wheelX(wheel);
+		float z = CarEntity.wheelZ(wheel);
+		poseStack.pushPose();
+		poseStack.translate(x, CarModel.HUB_Y, z);
+		if (z > 0) {
+			poseStack.mulPose(Axis.YP.rotationDegrees(20 * steer));
+		}
+		poseStack.mulPose(Axis.XP.rotation(spin));
+		poseStack.translate(-x, -CarModel.HUB_Y, -z);
+		CarModel.WHEELS[wheel].render(poseStack.last(), buffer, light);
+		poseStack.popPose();
 	}
 
 	/** Крышка, повёрнутая вокруг петли на столько градусов. */

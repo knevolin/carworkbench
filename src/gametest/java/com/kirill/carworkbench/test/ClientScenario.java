@@ -40,6 +40,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -348,6 +349,7 @@ public final class ClientScenario {
 		waitFor(() -> !clientCar().isHoodOpen() && clientCar().isTrunkOpen(), 10);
 		sleepTicks(20);
 		check(onClient(() -> clientCar().hoodSwing.get(1) == 0), "hood must be fully lowered");
+		driveCar(center, stand);
 		target = center.add(0, 0.2, -0.9);
 		onClient(() -> MC.options.hideGui = false);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
@@ -399,6 +401,64 @@ public final class ClientScenario {
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
 		target = center.add(0, 0.2, -0.9);
 		sleepTicks(20);
+	}
+
+	/** Едет настоящими клавишами: вперёд, с поворотом, тормозит. Потом машина возвращается на место. */
+	private static void driveCar(Vec3 center, Vec3 stand) throws Exception {
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
+		target = center.add(0, 0.2, -0.9);
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.player.getVehicle() == clientCar() && clientCar().seatOf(MC.player) == CarEntity.DRIVER_SEAT, 10);
+		look(center.add(30, 0, -0.4));
+		hold(MC.options.keyUp, true);
+		sleepTicks(25);
+		screenshot("drive-forward.png");
+		hold(MC.options.keyLeft, true);
+		sleepTicks(12);
+		String turning = onClient(() -> {
+			MC.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+			CarEntity car = clientCar();
+			return String.format(Locale.ROOT, "%.3f %.3f %.3f %.3f", car.getX() - center.x, car.getSpeed(), Mth.wrapDegrees(car.getYRot() + 90), car.getSteer(1));
+		});
+		LOGGER.info("CW driving: x, speed, turn, steer = {}", turning);
+		sleepTicks(3);
+		screenshot("drive-turn.png");
+		hold(MC.options.keyLeft, false);
+		hold(MC.options.keyUp, false);
+		hold(MC.options.keyDown, true);
+		waitFor(() -> clientCar().getSpeed() <= 0, 10);
+		hold(MC.options.keyDown, false);
+		String[] values = turning.split(" ");
+		check(Double.parseDouble(values[0]) > 5 && Double.parseDouble(values[1]) > 0.3 && Double.parseDouble(values[2]) < -5 && Double.parseDouble(values[3]) > 0.9, "car must drive east and turn left: " + turning);
+		sleepTicks(20);
+		// Клиент и сервер видят машину в одном месте.
+		Vec3 here = onClient(() -> clientCar().position());
+		Vec3 there = onServer(s -> player(s).getVehicle().position());
+		float yawHere = onClient(() -> clientCar().getYRot());
+		float yawThere = onServer(s -> player(s).getVehicle().getYRot());
+		check(here.distanceTo(there) < 0.05 && Math.abs(Mth.wrapDegrees(yawHere - yawThere)) < 0.1, "client and server must agree: " + here + " " + there + ", " + yawHere + " " + yawThere);
+		onClient(() -> {
+			MC.options.setCameraType(CameraType.FIRST_PERSON);
+			return null;
+		});
+		hold(MC.options.keyShift, true);
+		try {
+			waitFor(() -> !MC.player.isPassenger(), 10);
+		} finally {
+			hold(MC.options.keyShift, false);
+		}
+		command(String.format(Locale.ROOT, "tp @e[type=carworkbench:car] %.2f %.2f %.2f -90 0", center.x, center.y, center.z));
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
+		sleepTicks(20);
+		waitFor(() -> clientCar() != null && clientCar().position().distanceTo(center) < 0.05, 10);
+	}
+
+	private static void hold(KeyMapping key, boolean down) throws Exception {
+		onClient(() -> {
+			KeyMapping.set(key.getKey(), down);
+			return null;
+		});
 	}
 
 	private static void look(Vec3 point) throws Exception {

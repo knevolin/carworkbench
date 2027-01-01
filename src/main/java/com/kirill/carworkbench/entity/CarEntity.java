@@ -9,7 +9,6 @@ import com.kirill.carworkbench.CarWorkbenchMod;
 import com.kirill.carworkbench.item.ModItems;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -23,7 +22,6 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.DismountHelper;
@@ -35,7 +33,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 
-/** Машина в мире: дно, на нём оси с колёсами, сиденья, руль и кузов, на кузове капот и багажник. В неё можно сесть. Пока не ездит. */
+/** Машина в мире: дно, на нём оси с колёсами, сиденья, руль и кузов, на кузове капот и багажник. В неё можно сесть и поехать, движение считает CarMotion. */
 public class CarEntity extends Entity {
 	public static final float WIDTH = 2;
 	/** Не больше 4: игра ищет сущности не дальше двух блоков от их центра. */
@@ -70,6 +68,11 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Byte> SEATS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
 	/** Кто сидит на каждом сиденье: номер сущности в мире, 0 – никто. */
 	private static final List<EntityDataAccessor<Integer>> RIDERS = defineRiders();
+	/** Точный поворот: в обычном пакете движения он округлён до полутора градусов, и машина поворачивала бы рывками. */
+	private static final EntityDataAccessor<Float> YAW = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.FLOAT);
+	/** Скорость и поворот руля нужны игрокам только для вида колёс. */
+	private static final EntityDataAccessor<Float> SPEED = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> STEER = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.FLOAT);
 	private static final EntityDataAccessor<Boolean> HAS_ENGINE = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HAS_STEERING_WHEEL = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 
@@ -82,6 +85,16 @@ public class CarEntity extends Entity {
 	public final Swing trunkSwing = new Swing();
 	public final Swing liftSwing = new Swing();
 
+	/** Радиус колеса, по нему считается его вращение. */
+	private static final float WHEEL_RADIUS = 0.38F;
+
+	private final CarMotion motion = new CarMotion(this);
+	/** На сколько градусов машина повернулась за этот тик: вместе с ней поворачиваются сидящие. */
+	private float turned;
+	/** Игрок получает положение машины раз в тик и проходит к нему за несколько тиков, чтобы движение было плавным. */
+	private int moveSteps, turnSteps;
+	private Vec3 moveTarget = Vec3.ZERO;
+	private float spin, previousSpin, steer, previousSteer;
 	private float damage;
 	/** Сиденье, выбранное кликом, пока игрок садится. В остальное время -1. */
 	private int chosenSeat = -1;
@@ -103,6 +116,9 @@ public class CarEntity extends Entity {
 	@Override
 	protected void defineSynchedData() {
 		RIDERS.forEach(rider -> entityData.define(rider, 0));
+		entityData.define(YAW, 0F);
+		entityData.define(SPEED, 0F);
+		entityData.define(STEER, 0F);
 		entityData.define(HAS_BODY, false);
 		entityData.define(HAS_HOOD, false);
 		entityData.define(HAS_TRUNK, false);
@@ -193,6 +209,9 @@ public class CarEntity extends Entity {
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
 		super.onSyncedDataUpdated(key);
+		if (YAW.equals(key) && level().isClientSide) {
+			turnSteps = 3;
+		}
 		if (HAS_BODY.equals(key) || WHEELS.equals(key)) {
 			setBoundingBox(makeBoundingBox());
 		}
@@ -201,6 +220,9 @@ public class CarEntity extends Entity {
 	@Override
 	public void setYRot(float yRot) {
 		super.setYRot(yRot);
+		if (!level().isClientSide) {
+			entityData.set(YAW, yRot);
+		}
 		setBoundingBox(makeBoundingBox());
 	}
 
@@ -209,13 +231,62 @@ public class CarEntity extends Entity {
 		return box(hasBody(), isRaised());
 	}
 
-	/** Обычная рамка сущности квадратная, а машина длинная, поэтому считаем рамку по направлению. */
+	/** Обычная рамка сущности квадратная, а машина длинная, поэтому считаем рамку по направлению. Повёрнутую машину она охватывает без самых углов. */
 	private AABB box(boolean body, boolean raised) {
-		boolean alongX = Direction.fromYRot(getYRot()).getAxis() == Direction.Axis.X;
-		double x = (alongX ? LENGTH : WIDTH) / 2;
-		double z = (alongX ? WIDTH : LENGTH) / 2;
-		double height = (body ? BODY_HEIGHT : BOTTOM_HEIGHT) + (raised ? WHEELS_LIFT : 0);
+		double sin = Math.abs(Math.sin(getYRot() * Mth.DEG_TO_RAD));
+		double cos = Math.abs(Math.cos(getYRot() * Mth.DEG_TO_RAD));
+		if (sin < 1.0E-3 || cos < 1.0E-3) {
+			sin = Math.round(sin);
+			cos = Math.round(cos);
+		}
+		double corners = 0.7 * sin * cos;
+		double x = Math.min(LENGTH / 2, LENGTH / 2 * sin + WIDTH / 2 * cos - corners);
+		double z = Math.min(LENGTH / 2, LENGTH / 2 * cos + WIDTH / 2 * sin - corners);
+		double height = height(body, raised);
 		return new AABB(getX() - x, getY(), getZ() - z, getX() + x, getY() + height, getZ() + z);
+	}
+
+	private static float height(boolean body, boolean raised) {
+		return (body ? BODY_HEIGHT : BOTTOM_HEIGHT) + (raised ? WHEELS_LIFT : 0);
+	}
+
+	float height() {
+		return height(hasBody(), isRaised());
+	}
+
+	/** Игрок на месте водителя или null. */
+	public Player getDriver() {
+		for (Entity rider : getPassengers()) {
+			if (rider instanceof Player player && seatOf(rider) == DRIVER_SEAT) {
+				return player;
+			}
+		}
+		return null;
+	}
+
+	/** Без двигателя, руля и четырёх колёс машина не поедет. Кузов для езды не нужен. */
+	public boolean canDrive() {
+		return hasEngine() && hasSteeringWheel() && isRaised();
+	}
+
+	/** Ни один блок не заходит внутрь машины. */
+	public boolean isClearOfBlocks() {
+		return motion.boxes(Vec3.ZERO, getYRot()).stream().allMatch(box -> level().noCollision(this, box.deflate(0.03)));
+	}
+
+	/** Блоков за тик, назад – меньше нуля. */
+	public float getSpeed() {
+		return entityData.get(SPEED);
+	}
+
+	/** Поворот колёс вперёд в радианах, только для отрисовки. */
+	public float getSpin(float partialTick) {
+		return Mth.lerp(partialTick, previousSpin, spin);
+	}
+
+	/** Поворот руля от -1 (вправо) до 1 (влево), только для отрисовки. */
+	public float getSteer(float partialTick) {
+		return Mth.lerp(partialTick, previousSteer, steer);
 	}
 
 	/** Нет ни блоков, ни живых существ, ни другой машины. */
@@ -359,6 +430,8 @@ public class CarEntity extends Entity {
 		Vec3 place = new Vec3(seatX(seat), 0, seatZ(seat) - 0.1).yRot(-getYRot() * Mth.DEG_TO_RAD);
 		double eyes = RIDER_EYES + (isRaised() ? WHEELS_LIFT : 0);
 		move.accept(rider, getX() + place.x, getY() + eyes - rider.getEyeHeight(), getZ() + place.z);
+		// Взгляд поворачивается вместе с машиной.
+		rider.setYRot(rider.getYRot() + turned);
 		onPassengerTurned(rider);
 	}
 
@@ -379,10 +452,17 @@ public class CarEntity extends Entity {
 		float yaw = getYRot() * Mth.DEG_TO_RAD;
 		// Место уже освобождено, но сам пассажир ещё там же.
 		Vec3 inside = rider.position().subtract(position()).yRot(yaw);
-		double side = Math.copySign(WIDTH / 2 + rider.getBbWidth() / 2 + 0.05, inside.x);
-		double end = LENGTH / 2 + rider.getBbWidth() / 2 + 0.05;
-		for (Vec3 exit : List.of(new Vec3(side, 0, inside.z), new Vec3(-side, 0, inside.z), new Vec3(0, 0, end), new Vec3(0, 0, -end))) {
-			Vec3 point = position().add(exit.yRot(-yaw));
+		double side = Math.copySign(1, inside.x);
+		for (Vec3 way : List.of(new Vec3(side, 0, 0), new Vec3(-side, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1))) {
+			double distance = (way.x != 0 ? WIDTH : LENGTH) / 2 + rider.getBbWidth() / 2 + 0.05;
+			Vec3 start = position().add(new Vec3(0, 0, way.x != 0 ? inside.z : 0).yRot(-yaw));
+			Vec3 direction = way.yRot(-yaw);
+			Vec3 point = start.add(direction.scale(distance));
+			// Рамка машины, стоящей наискосок, шире её самой: отходим, пока не окажемся снаружи.
+			while (rider.getDimensions(Pose.STANDING).makeBoundingBox(point).intersects(getBoundingBox())) {
+				distance += 0.1;
+				point = start.add(direction.scale(distance));
+			}
 			for (int step : new int[] {0, 1, -1}) {
 				BlockPos pos = BlockPos.containing(point.x, point.y + 0.01 + step, point.z);
 				double floor = level().getBlockFloorHeight(pos);
@@ -585,10 +665,47 @@ public class CarEntity extends Entity {
 			trunkSwing.tick(isTrunkOpen(), tickCount <= 1);
 			liftSwing.tick(isRaised(), tickCount <= 1);
 		}
-		// Только падение: вбок машина пока не движется.
-		setDeltaMovement(0, getDeltaMovement().y - 0.04, 0);
-		move(MoverType.SELF, getDeltaMovement());
-		setDeltaMovement(onGround() ? Vec3.ZERO : getDeltaMovement().scale(0.98));
+		if (level().isClientSide) {
+			follow();
+		} else {
+			turned = motion.tick();
+			entityData.set(SPEED, (float) motion.speed());
+			entityData.set(STEER, motion.steer());
+		}
+	}
+
+	/** Игрок не считает движение сам, а плавно идёт за сервером. */
+	private void follow() {
+		turned = 0;
+		if (tickCount <= 1) {
+			setYRot(entityData.get(YAW));
+			turnSteps = 0;
+		}
+		if (moveSteps > 0) {
+			setPos(position().add(moveTarget.subtract(position()).scale(1.0 / moveSteps)));
+			moveSteps--;
+		}
+		if (turnSteps > 0) {
+			turned = Mth.wrapDegrees(entityData.get(YAW) - getYRot()) / turnSteps;
+			setYRot(getYRot() + turned);
+			turnSteps--;
+		}
+		previousSpin = spin;
+		spin += getSpeed() / WHEEL_RADIUS;
+		previousSteer = steer;
+		steer = entityData.get(STEER);
+	}
+
+	@Override
+	public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
+		moveTarget = new Vec3(x, y, z);
+		moveSteps = 3;
+	}
+
+	/** Высокое падение ранит сидящих, как в обычной вагонетке или лодке. */
+	void landed(double fall, boolean ground) {
+		BlockPos below = getOnPos();
+		checkFallDamage(fall, ground, level().getBlockState(below), below);
 	}
 
 	@Override

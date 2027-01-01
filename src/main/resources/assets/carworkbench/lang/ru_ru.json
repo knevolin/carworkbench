@@ -16,5 +16,6 @@
   "message.carworkbench.no_room_for_bottom": "Не хватает места: нужно 2×4 свободных блока. Отойдите подальше",
   "message.carworkbench.no_room_to_rise": "Машине некуда подняться на колёса: сверху что-то мешает",
   "message.carworkbench.no_free_seat": "Нет свободного сиденья",
+  "message.carworkbench.cannot_drive": "Машина не поедет: нужны двигатель, руль и четыре колеса",
   "message.carworkbench.no_room_for_body": "Не хватает места для кузова над дном"
 }

@@ -16,5 +16,6 @@
   "message.carworkbench.no_room_for_bottom": "Not enough room: the car needs 2x4 free blocks. Step back",
   "message.carworkbench.no_room_to_rise": "Something above keeps the car from rising onto its wheels",
   "message.carworkbench.no_free_seat": "There is no free seat",
+  "message.carworkbench.cannot_drive": "The car needs an engine, a steering wheel and four wheels",
   "message.carworkbench.no_room_for_body": "Not enough room for the body above the car bottom"
 }
