@@ -18,6 +18,7 @@ import com.kirill.carworkbench.menu.CarWorkbenchMenu;
 import com.kirill.carworkbench.recipe.ModRecipes;
 import com.mojang.logging.LogUtils;
 
+import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -288,6 +289,7 @@ public final class ClientScenario {
 		mountSeats(4, 4);
 		sleepTicks(20);
 		screenshot("car-side-view.png");
+		sitInCar(center, stand);
 		command("gamemode creative");
 		for (int side : new int[] {1, -1}) {
 			command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x + side * 3.6, center.y + 0.6, center.z - 2.6, center.x, center.y - 1, center.z));
@@ -358,6 +360,54 @@ public final class ClientScenario {
 			waitFor(() -> done == 14 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasBody() == done < 3
 					&& clientCar().hasSteeringWheel() == done < 4 && clientCar().seatCount() == Math.max(0, Math.min(4, 8 - done)) && clientCar().wheelCount() == Math.max(0, Math.min(4, 12 - done)) && clientCar().hasAxles() == done < 13, 5);
 		}
+	}
+
+	/** Садится за руль кликом пустой рукой, осматривается и выходит по Shift. */
+	private static void sitInCar(Vec3 center, Vec3 stand) throws Exception {
+		press(MC.options.keyUse);
+		waitFor(() -> MC.player.getVehicle() == clientCar() && clientCar().seatOf(MC.player) == CarEntity.DRIVER_SEAT, 10);
+		sleepTicks(20);
+		double eyes = onClient(() -> MC.player.getEyeY()) - center.y;
+		check(eyes > 0.9 && eyes < 1.2, "eyes must be inside the cabin, got " + eyes);
+		// Машина стоит передом на восток: смотрим вперёд, потом себе в лицо и сбоку через дверь.
+		look(center.add(10, 0, -0.4));
+		screenshot("car-inside.png");
+		onClient(() -> {
+			MC.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+			return null;
+		});
+		look(center.add(10, 4, -0.4));
+		screenshot("car-driver-front.png");
+		look(center.add(0.1, 2, -10));
+		screenshot("car-driver-side.png");
+		onClient(() -> {
+			MC.options.setCameraType(CameraType.FIRST_PERSON);
+			KeyMapping.set(MC.options.keyShift.getKey(), true);
+			return null;
+		});
+		try {
+			waitFor(() -> !MC.player.isPassenger(), 10);
+		} finally {
+			onClient(() -> {
+				KeyMapping.set(MC.options.keyShift.getKey(), false);
+				return null;
+			});
+		}
+		sleepTicks(10);
+		Vec3 left = onClient(() -> MC.player.position());
+		check(left.z < center.z - 1.2 && Math.abs(left.y - center.y) < 0.01, "must leave at the left door, got " + left.subtract(center));
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
+		target = center.add(0, 0.2, -0.9);
+		sleepTicks(20);
+	}
+
+	private static void look(Vec3 point) throws Exception {
+		target = point;
+		onClient(() -> {
+			aim();
+			return null;
+		});
+		sleepTicks(10);
 	}
 
 	/** Ставит сиденья кликами с одного места: после каждого клика на машине на одно больше. */

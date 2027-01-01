@@ -994,6 +994,161 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Клик сажает на ближайшее свободное сиденье, глаза внутри салона. Выход – у своей двери. */
+	@GameTest(template = "empty")
+	public static void playersSitInCar(GameTestHelper helper) {
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		player.getInventory().clearContent();
+		clickSeat(car, player, 1);
+		helper.assertTrue(!player.isPassenger(), "without seats nobody can sit");
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SEAT.get(), 4));
+		for (int seat = 0; seat < 4; seat++) {
+			clickSeat(car, player, seat);
+		}
+		helper.assertTrue(car.seatCount() == 4, "seats must be mounted");
+		List<ServerPlayer> players = new ArrayList<>(List.of(player));
+		while (players.size() < 5) {
+			players.add(player(helper));
+		}
+		boolean body = false;
+		for (float yaw : new float[] {-90, 0, 90, 180}) {
+			// Повёрнутая машина накрыла бы тех, кто вышел из неё раньше, и кузов не встал бы.
+			players.forEach(other -> other.setPos(helper.absoluteVec(new Vec3(0.5, 2, 0.5))));
+			car.setYRot(yaw);
+			if (yaw == 90) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_BODY.get()));
+				clickSeat(car, player, 0);
+				player.getInventory().clearContent();
+				body = true;
+			}
+			helper.assertTrue(car.hasBody() == body, "body must be mounted for the second half");
+			for (int seat : new int[] {2, 1, 3, 0}) {
+				String where = "seat " + seat + ", yaw " + yaw;
+				ServerPlayer rider = players.get(seat);
+				clickSeat(car, rider, seat);
+				helper.assertTrue(rider.getVehicle() == car && car.seatOf(rider) == seat, where + ": must sit here, got " + car.seatOf(rider));
+				Vec3 place = rider.position().subtract(car.position()).yRot(yaw * Mth.DEG_TO_RAD);
+				helper.assertTrue(Math.abs(place.x - CarEntity.seatX(seat)) < 0.01 && Math.abs(place.z - CarEntity.seatZ(seat)) < 0.2, where + ": wrong place " + place);
+				double eyes = rider.getEyeY() - car.getY();
+				helper.assertTrue(eyes > 0.9 && eyes < 1.15, where + ": eyes must be inside the cabin, got " + eyes);
+				helper.assertTrue(Math.abs(Mth.wrapDegrees(rider.getYRot() - yaw)) < 0.01, where + ": must look forward");
+			}
+			clickSeat(car, players.get(4), 1);
+			helper.assertTrue(!players.get(4).isPassenger() && car.getPassengers().size() == 4, "fifth player must not sit");
+			for (int seat = 0; seat < 4; seat++) {
+				ServerPlayer rider = players.get(seat);
+				leave(rider);
+				Vec3 place = rider.position().subtract(car.position()).yRot(yaw * Mth.DEG_TO_RAD);
+				helper.assertTrue(!rider.isPassenger() && car.seatOf(rider) < 0 && place.x * CarEntity.seatX(seat) > 0 && Math.abs(place.y) < 1.0E-4
+						&& !rider.getBoundingBox().intersects(car.getBoundingBox()), "seat " + seat + ", yaw " + yaw + ": must leave at the own door, got " + place);
+			}
+		}
+
+		// Своя дверь заблокирована – выходит с другой стороны, заблокировано всё – на крышу.
+		car.setYRot(0);
+		for (int wall = 0; wall < 2; wall++) {
+			clickSeat(car, player, 1);
+			helper.assertTrue(car.seatOf(player) == 1, "driver must sit before the wall");
+			for (int x = 0; x < 8; x++) {
+				for (int z = 0; z < 8; z++) {
+					boolean near = x >= 3 && x <= 4 && z >= 2 && z <= 5;
+					if (!near && (wall == 1 || x > 4)) {
+						for (int y = 2; y < 5; y++) {
+							helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+						}
+					}
+				}
+			}
+			leave(player);
+			Vec3 place = player.position().subtract(car.position());
+			helper.assertTrue(wall == 0 ? place.x < -1 && Math.abs(place.y) < 1.0E-4 : Math.abs(place.y - car.getBoundingBox().getYsize()) < 1.0E-4, "wall " + wall + ": wrong exit " + place);
+		}
+		players.subList(1, 5).forEach(other -> other.server.getPlayerList().remove(other));
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Сборка и крышки важнее посадки, посадка не мешает сборке, место помнится после сохранения, снятое сиденье высаживает. */
+	@GameTest(template = "empty")
+	public static void sittingAndBuilding(GameTestHelper helper) {
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		CarEntity car = cars(helper).get(0);
+		ServerPlayer builder = player(helper);
+		for (int seat : new int[] {0, 1, 2}) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SEAT.get()));
+			clickSeat(car, player, seat);
+		}
+		// Деталь в любой руке: игрок собирает машину, а не садится.
+		player.getInventory().clearContent();
+		for (InteractionHand hand : InteractionHand.values()) {
+			player.setItemInHand(hand, new ItemStack(ModItems.CAR_HOOD.get()));
+			clickSeat(car, player, 2);
+			helper.assertTrue(!player.isPassenger(), "must not sit with a part in " + hand);
+			player.setItemInHand(hand, ItemStack.EMPTY);
+		}
+		player.setShiftKeyDown(true);
+		clickSeat(car, player, 2);
+		helper.assertTrue(!player.isPassenger(), "must not sit while sneaking");
+		player.setShiftKeyDown(false);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND, 3));
+		clickSeat(car, player, 2);
+		helper.assertTrue(car.seatOf(player) == 2 && player.getMainHandItem().getCount() == 3, "must sit with an ordinary item and keep it");
+
+		// Второй игрок достраивает машину вокруг сидящего.
+		double before = player.getY();
+		for (Item part : List.of(ModItems.CAR_AXLES.get(), ModItems.WHEEL.get(), ModItems.CAR_BODY.get(), ModItems.CAR_HOOD.get())) {
+			int count = part == ModItems.WHEEL.get() ? 4 : 1;
+			builder.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part, count));
+			for (int i = 0; i < count; i++) {
+				clickWheel(car, builder, i);
+			}
+			helper.assertTrue(builder.getMainHandItem().isEmpty(), part + " must be mounted around the rider");
+		}
+		car.positionRider(player);
+		helper.assertTrue(car.hasHood() && Math.abs(player.getY() - before - CarEntity.WHEELS_LIFT) < 1.0E-4, "rider must rise with the car");
+		clickCar(car, builder, new Vec3(3, 0, 1.4), new Vec3(0.9, 0.4, 1.4));
+		helper.assertTrue(car.isHoodOpen() && !builder.isPassenger(), "click on the hood must open it, not seat the player");
+
+		CompoundTag saved = new CompoundTag();
+		helper.assertTrue(car.save(saved), "car must be saved");
+		leave(player);
+		CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(player.startRiding(loaded, true) && loaded.seatOf(player) == 2, "must return to the same seat, got " + loaded.seatOf(player));
+		leave(player);
+		helper.assertTrue(player.startRiding(loaded) && loaded.seatOf(player) == CarEntity.DRIVER_SEAT, "without a click the driver's seat comes first");
+		leave(player);
+
+		clickSeat(car, player, 2);
+		clickSeat(car, builder, 1);
+		helper.assertTrue(car.seatOf(player) == 2 && car.seatOf(builder) == 1, "both must sit");
+		// Бьёт не пассажир: капот, кузов, затем заднее сиденье вместе с сидящим.
+		ServerPlayer breaker = player(helper);
+		for (int hit = 0; hit < 3; hit++) {
+			helper.assertTrue(player.isPassenger(), "must sit until the seat is taken off");
+			car.hurt(player.damageSources().playerAttack(breaker), 4);
+		}
+		helper.assertTrue(!car.hasBody() && car.seatCount() == 2 && !player.isPassenger() && car.seatOf(builder) == 1, "only the rider of the removed seat must leave");
+		leave(builder);
+		for (ServerPlayer other : List.of(builder, breaker)) {
+			other.server.getPlayerList().remove(other);
+		}
+		entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+		car.discard();
+		finish(helper, player);
+	}
+
+	/** Выходит из машины и ждёт три секунды: раньше игра не даёт снова сесть. */
+	private static void leave(ServerPlayer player) {
+		player.stopRiding();
+		for (int tick = 0; tick < 60; tick++) {
+			player.baseTick();
+		}
+	}
+
 	/** Клик по борту напротив сиденья. */
 	private static void clickSeat(CarEntity car, ServerPlayer player, int seat) {
 		float x = Math.signum(CarEntity.seatX(seat));

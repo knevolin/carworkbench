@@ -1,9 +1,14 @@
 package com.kirill.carworkbench.entity;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.function.IntToDoubleFunction;
 
+import com.kirill.carworkbench.CarWorkbenchMod;
 import com.kirill.carworkbench.item.ModItems;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -19,15 +24,18 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.DismountHelper;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.registries.ForgeRegistries;
 
-/** Машина в мире: дно, на нём оси с колёсами, сиденья, руль и кузов, на кузове капот и багажник. Пока не ездит. */
+/** Машина в мире: дно, на нём оси с колёсами, сиденья, руль и кузов, на кузове капот и багажник. В неё можно сесть. Пока не ездит. */
 public class CarEntity extends Entity {
 	public static final float WIDTH = 2;
 	/** Не больше 4: игра ищет сущности не дальше двух блоков от их центра. */
@@ -42,6 +50,10 @@ public class CarEntity extends Entity {
 	private static final float HUB_X = 0.76F, HUB_Z = 1.25F;
 	/** Места в салоне: расстояние от середины машины вбок и вдоль. */
 	private static final float SEAT_X = 0.4F, FRONT_SEAT_Z = 0.2F, REAR_SEAT_Z = -0.64F;
+	/** Высота подушки сиденья и глаз сидящего над низом машины без колёс. Глаза ниже крыши. */
+	public static final float CUSHION = 0.4F, RIDER_EYES = 1.02F;
+	/** Место водителя: переднее левое. */
+	public static final int DRIVER_SEAT = 1;
 	/** Столько же урона выдерживает лодка. */
 	private static final float STRENGTH = 4;
 
@@ -56,6 +68,8 @@ public class CarEntity extends Entity {
 	private static final EntityDataAccessor<Byte> WHEELS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
 	/** Сиденья записаны так же, как колёса. */
 	private static final EntityDataAccessor<Byte> SEATS = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BYTE);
+	/** Кто сидит на каждом сиденье: номер сущности в мире, 0 – никто. */
+	private static final List<EntityDataAccessor<Integer>> RIDERS = defineRiders();
 	private static final EntityDataAccessor<Boolean> HAS_ENGINE = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HAS_STEERING_WHEEL = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.BOOLEAN);
 
@@ -69,13 +83,26 @@ public class CarEntity extends Entity {
 	public final Swing liftSwing = new Swing();
 
 	private float damage;
+	/** Сиденье, выбранное кликом, пока игрок садится. В остальное время -1. */
+	private int chosenSeat = -1;
+	/** Кто где сидел при сохранении: после входа в мир игрок возвращается на своё место. */
+	private final UUID[] savedRiders = new UUID[SEATS_COUNT];
 
 	public CarEntity(EntityType<? extends CarEntity> type, Level level) {
 		super(type, level);
 	}
 
+	private static List<EntityDataAccessor<Integer>> defineRiders() {
+		List<EntityDataAccessor<Integer>> riders = new ArrayList<>();
+		for (int seat = 0; seat < SEATS_COUNT; seat++) {
+			riders.add(SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.INT));
+		}
+		return List.copyOf(riders);
+	}
+
 	@Override
 	protected void defineSynchedData() {
+		RIDERS.forEach(rider -> entityData.define(rider, 0));
 		entityData.define(HAS_BODY, false);
 		entityData.define(HAS_HOOD, false);
 		entityData.define(HAS_TRUNK, false);
@@ -198,7 +225,7 @@ public class CarEntity extends Entity {
 
 	private boolean hasRoom(boolean body, boolean raised) {
 		AABB box = box(body, raised).deflate(1.0E-4);
-		return level().noCollision(this, box) && level().getEntities(this, box, entity -> entity instanceof LivingEntity && !entity.isSpectator()).isEmpty();
+		return level().noCollision(this, box) && level().getEntities(this, box, entity -> entity instanceof LivingEntity && !entity.isSpectator() && !hasPassenger(entity)).isEmpty();
 	}
 
 	/** Игра вызывает этот метод раньше interact и сообщает точку клика. Клик по крышке открывает или закрывает её. */
@@ -219,7 +246,7 @@ public class CarEntity extends Entity {
 		}
 		EntityDataAccessor<Boolean> lid = lidAt(player.getEyePosition(), position().add(hit));
 		if (lid == null) {
-			return InteractionResult.PASS;
+			return sit(player, hand, hit);
 		}
 		if (!level().isClientSide) {
 			boolean open = !entityData.get(lid);
@@ -227,6 +254,151 @@ public class CarEntity extends Entity {
 			playSound(open ? SoundEvents.IRON_TRAPDOOR_OPEN : SoundEvents.IRON_TRAPDOOR_CLOSE, 1, 1);
 		}
 		return InteractionResult.sidedSuccess(level().isClientSide);
+	}
+
+	/** Сажает игрока на свободное сиденье, ближайшее к точке клика. С деталью машины в руке не сажает: такой клик нужен для сборки. */
+	private InteractionResult sit(Player player, InteractionHand hand, Vec3 hit) {
+		if (hand != InteractionHand.MAIN_HAND || player.isSecondaryUseActive() || isPart(player.getMainHandItem()) || isPart(player.getOffhandItem())) {
+			return InteractionResult.PASS;
+		}
+		int seat = nearest(hit, freeSeats(), SEATS_COUNT, CarEntity::seatX, CarEntity::seatZ);
+		if (seat < 0) {
+			if (!level().isClientSide) {
+				player.displayClientMessage(Component.translatable("message.carworkbench.no_free_seat"), true);
+			}
+			return InteractionResult.FAIL;
+		}
+		if (level().isClientSide) {
+			return InteractionResult.SUCCESS;
+		}
+		chosenSeat = seat;
+		boolean seated = player.startRiding(this);
+		chosenSeat = -1;
+		return seated ? InteractionResult.CONSUME : InteractionResult.PASS;
+	}
+
+	private static boolean isPart(ItemStack stack) {
+		return !stack.isEmpty() && ForgeRegistries.ITEMS.getKey(stack.getItem()).getNamespace().equals(CarWorkbenchMod.MOD_ID);
+	}
+
+	/** Поставленные сиденья, на которых никто не сидит: по биту на каждое. */
+	private int freeSeats() {
+		int free = entityData.get(SEATS);
+		for (int seat = 0; seat < SEATS_COUNT; seat++) {
+			if (entityData.get(RIDERS.get(seat)) != 0) {
+				free &= ~(1 << seat);
+			}
+		}
+		return free;
+	}
+
+	/** Номер сиденья этого пассажира или -1. */
+	public int seatOf(Entity rider) {
+		for (int seat = 0; seat < SEATS_COUNT; seat++) {
+			if (entityData.get(RIDERS.get(seat)) == rider.getId()) {
+				return seat;
+			}
+		}
+		return -1;
+	}
+
+	@Override
+	protected boolean canAddPassenger(Entity rider) {
+		return freeSeats() != 0;
+	}
+
+	@Override
+	protected void addPassenger(Entity rider) {
+		super.addPassenger(rider);
+		if (level().isClientSide) {
+			return;
+		}
+		int free = freeSeats();
+		int seat = chosenSeat;
+		for (int saved = 0; saved < SEATS_COUNT; saved++) {
+			if (rider.getUUID().equals(savedRiders[saved])) {
+				savedRiders[saved] = null;
+				if (seat < 0 && (free >> saved & 1) != 0) {
+					seat = saved;
+				}
+			}
+		}
+		if (seat < 0 && free != 0) {
+			// Посадили не кликом, например командой: сначала место водителя.
+			seat = (free >> DRIVER_SEAT & 1) != 0 ? DRIVER_SEAT : Integer.numberOfTrailingZeros(free);
+		}
+		if (seat >= 0) {
+			entityData.set(RIDERS.get(seat), rider.getId());
+		}
+		if (chosenSeat >= 0) {
+			// Сел – смотрит вперёд по ходу машины.
+			rider.setYRot(getYRot());
+			rider.setXRot(0);
+		}
+	}
+
+	@Override
+	protected void removePassenger(Entity rider) {
+		super.removePassenger(rider);
+		int seat = seatOf(rider);
+		if (!level().isClientSide && seat >= 0) {
+			entityData.set(RIDERS.get(seat), 0);
+		}
+	}
+
+	/** Держит пассажира на его сиденье. Высота считается от глаз, чтобы из машины смотрели через окна, а не поверх крыши. */
+	@Override
+	protected void positionRider(Entity rider, MoveFunction move) {
+		if (!hasPassenger(rider)) {
+			return;
+		}
+		int seat = seatOf(rider);
+		if (seat < 0) {
+			seat = DRIVER_SEAT;
+		}
+		Vec3 place = new Vec3(seatX(seat), 0, seatZ(seat) - 0.1).yRot(-getYRot() * Mth.DEG_TO_RAD);
+		double eyes = RIDER_EYES + (isRaised() ? WHEELS_LIFT : 0);
+		move.accept(rider, getX() + place.x, getY() + eyes - rider.getEyeHeight(), getZ() + place.z);
+		onPassengerTurned(rider);
+	}
+
+	/** Тело сидит прямо, а голова поворачивается не дальше, чем в лодке. */
+	@Override
+	public void onPassengerTurned(Entity rider) {
+		rider.setYBodyRot(getYRot());
+		float turn = Mth.wrapDegrees(rider.getYRot() - getYRot());
+		float excess = Mth.clamp(turn, -105, 105) - turn;
+		rider.yRotO += excess;
+		rider.setYRot(rider.getYRot() + excess);
+		rider.setYHeadRot(rider.getYRot());
+	}
+
+	/** Выход у своей двери, а если там занято, с другой стороны, спереди или сзади. Иначе на крышу. */
+	@Override
+	public Vec3 getDismountLocationForPassenger(LivingEntity rider) {
+		float yaw = getYRot() * Mth.DEG_TO_RAD;
+		// Место уже освобождено, но сам пассажир ещё там же.
+		Vec3 inside = rider.position().subtract(position()).yRot(yaw);
+		double side = Math.copySign(WIDTH / 2 + rider.getBbWidth() / 2 + 0.05, inside.x);
+		double end = LENGTH / 2 + rider.getBbWidth() / 2 + 0.05;
+		for (Vec3 exit : List.of(new Vec3(side, 0, inside.z), new Vec3(-side, 0, inside.z), new Vec3(0, 0, end), new Vec3(0, 0, -end))) {
+			Vec3 point = position().add(exit.yRot(-yaw));
+			for (int step : new int[] {0, 1, -1}) {
+				BlockPos pos = BlockPos.containing(point.x, point.y + 0.01 + step, point.z);
+				double floor = level().getBlockFloorHeight(pos);
+				if (!DismountHelper.isBlockFloorValid(floor)) {
+					continue;
+				}
+				Vec3 place = new Vec3(point.x, pos.getY() + floor, point.z);
+				for (Pose pose : rider.getDismountPoses()) {
+					if (DismountHelper.canDismountTo(level(), place, rider, pose)) {
+						rider.setPose(pose);
+						return place;
+					}
+				}
+			}
+		}
+		return super.getDismountLocationForPassenger(rider);
 	}
 
 	/** Ставит колесо на свободную ступицу, ближайшую к точке клика. */
@@ -243,24 +415,29 @@ public class CarEntity extends Entity {
 	/** Ставит деталь на свободное место, ближайшее к точке клика. Хотя бы одно место должно быть свободно. */
 	private InteractionResult mountNearest(Player player, ItemStack stack, Vec3 hit, EntityDataAccessor<Byte> places, int count, IntToDoubleFunction x, IntToDoubleFunction z) {
 		if (!level().isClientSide) {
-			Vec3 point = hit.yRot(getYRot() * Mth.DEG_TO_RAD);
 			byte taken = entityData.get(places);
-			int nearest = -1;
-			double best = Double.POSITIVE_INFINITY;
-			for (int place = 0; place < count; place++) {
-				double distance = Mth.square(point.x - x.applyAsDouble(place)) + Mth.square(point.z - z.applyAsDouble(place));
-				if ((taken >> place & 1) == 0 && distance < best) {
-					nearest = place;
-					best = distance;
-				}
-			}
-			entityData.set(places, (byte) (taken | 1 << nearest));
+			entityData.set(places, (byte) (taken | 1 << nearest(hit, ~taken, count, x, z)));
 			playSound(SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
 			if (!player.getAbilities().instabuild) {
 				stack.shrink(1);
 			}
 		}
 		return InteractionResult.sidedSuccess(level().isClientSide);
+	}
+
+	/** Ближайшее к точке клика место из разрешённых, по биту на каждое, или -1, если таких нет. */
+	private int nearest(Vec3 hit, int allowed, int count, IntToDoubleFunction x, IntToDoubleFunction z) {
+		Vec3 point = hit.yRot(getYRot() * Mth.DEG_TO_RAD);
+		int nearest = -1;
+		double best = Double.POSITIVE_INFINITY;
+		for (int place = 0; place < count; place++) {
+			double distance = Mth.square(point.x - x.applyAsDouble(place)) + Mth.square(point.z - z.applyAsDouble(place));
+			if ((allowed >> place & 1) != 0 && distance < best) {
+				nearest = place;
+				best = distance;
+			}
+		}
+		return nearest;
 	}
 
 	/** Рамка машины – один большой ящик, поэтому продолжаем взгляд внутрь неё и смотрим, что на пути первым: капот, багажник или салон. */
@@ -364,6 +541,12 @@ public class CarEntity extends Entity {
 				entityData.set(HAS_STEERING_WHEEL, false);
 				drop(drop, ModItems.STEERING_WHEEL.get());
 			} else if (seatCount() > 0) {
+				int last = 31 - Integer.numberOfLeadingZeros(entityData.get(SEATS));
+				for (Entity rider : getPassengers()) {
+					if (seatOf(rider) == last) {
+						rider.stopRiding();
+					}
+				}
 				removeLast(SEATS);
 				drop(drop, ModItems.SEAT.get());
 			} else if (wheelCount() > 0) {
@@ -444,6 +627,9 @@ public class CarEntity extends Entity {
 		entityData.set(HAS_AXLES, tag.getBoolean("Axles"));
 		entityData.set(WHEELS, (byte) (tag.getByte("Wheels") & 15));
 		entityData.set(SEATS, (byte) (tag.getByte("Seats") & 15));
+		for (int seat = 0; seat < SEATS_COUNT; seat++) {
+			savedRiders[seat] = tag.hasUUID("Rider" + seat) ? tag.getUUID("Rider" + seat) : null;
+		}
 		entityData.set(HAS_ENGINE, tag.getBoolean("Engine"));
 		entityData.set(HAS_STEERING_WHEEL, tag.getBoolean("SteeringWheel"));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
@@ -458,6 +644,12 @@ public class CarEntity extends Entity {
 		tag.putBoolean("Axles", hasAxles());
 		tag.putByte("Wheels", entityData.get(WHEELS));
 		tag.putByte("Seats", entityData.get(SEATS));
+		for (Entity rider : getPassengers()) {
+			int seat = seatOf(rider);
+			if (seat >= 0) {
+				tag.putUUID("Rider" + seat, rider.getUUID());
+			}
+		}
 		tag.putBoolean("Engine", hasEngine());
 		tag.putBoolean("SteeringWheel", hasSteeringWheel());
 		tag.putBoolean("HoodOpen", isHoodOpen());
