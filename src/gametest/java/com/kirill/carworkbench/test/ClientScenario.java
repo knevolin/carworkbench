@@ -377,6 +377,7 @@ public final class ClientScenario {
 		waitFor(() -> !clientCar().isHoodOpen() && clientCar().isTrunkOpen(), 10);
 		sleepTicks(20);
 		check(onClient(() -> clientCar().hoodSwing.get(1) == 0), "hood must be fully lowered");
+		refuel(center, stand);
 		driveCar(center, stand);
 		target = center.add(0, 0.2, -0.9);
 		onClient(() -> MC.options.hideGui = false);
@@ -431,6 +432,45 @@ public final class ClientScenario {
 		sleepTicks(20);
 	}
 
+	/** Делает топливо, как игрок в выживании: бросает уголь в источник 2x2, черпает ведром и заливает в машину. */
+	private static void refuel(Vec3 center, Vec3 stand) throws Exception {
+		BlockPos pool = BlockPos.containing(center).offset(-9, -1, 0);
+		command("gamemode survival");
+		command("fill " + at(pool) + " " + at(pool.offset(1, 0, 1)) + " water");
+		command("item replace entity @s weapon.mainhand with charcoal 4");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", pool.getX() + 1.0, center.y, pool.getZ() - 1.3));
+		waitFor(() -> MC.player.getMainHandItem().is(Items.CHARCOAL), 15);
+		look(new Vec3(pool.getX() + 1, pool.getY() + 0.8, pool.getZ() + 1));
+		for (int thrown = 1; thrown <= 4; thrown++) {
+			int left = 4 - thrown;
+			press(MC.options.keyDrop);
+			waitFor(() -> MC.player.getMainHandItem().getCount() == left, 10);
+			sleepTicks(5);
+		}
+		command("item replace entity @s weapon.mainhand with bucket");
+		waitFor(() -> MC.player.getMainHandItem().is(Items.BUCKET), 15);
+		sleepTicks(40);
+		screenshot("fuel-pool.png");
+		press(MC.options.keyUse);
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.FUEL_BUCKET.get()), 10);
+		sleepTicks(10);
+		check(onClient(() -> BlockPos.betweenClosedStream(pool, pool.offset(1, 0, 1)).allMatch(pos -> MC.level.getFluidState(pos).isSource())), "client must still see the water");
+		check(onServer(s -> player(s).getMainHandItem().is(ModItems.FUEL_BUCKET.get()) && player(s).getInventory().countItem(Items.CHARCOAL) == 0), "server must give the fuel and spend the charcoal");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
+		target = center.add(0, 0.2, -0.9);
+		sleepTicks(20);
+		onClient(() -> MC.options.hideGui = false);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.player.getMainHandItem().is(Items.BUCKET) && !MC.player.isPassenger(), 10);
+		screenshot("fuel-poured.png");
+		check(onServer(s -> player(s).serverLevel().getEntitiesOfClass(CarEntity.class, player(s).getBoundingBox().inflate(12)).get(0).getFuel()) == CarEntity.FUEL_BUCKET, "one bucket must be in the tank");
+		command("fill " + at(pool) + " " + at(pool.offset(1, 0, 1)) + " grass_block");
+		command("clear @s");
+		command("gamemode creative");
+		onClient(() -> MC.options.hideGui = true);
+		sleepTicks(10);
+	}
+
 	/** Едет настоящими клавишами: вперёд, с поворотом, тормозит. Потом машина возвращается на место. */
 	private static void driveCar(Vec3 center, Vec3 stand) throws Exception {
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
@@ -442,6 +482,10 @@ public final class ClientScenario {
 		hold(MC.options.keyUp, true);
 		sleepTicks(25);
 		screenshot("drive-forward.png");
+		onClient(() -> MC.options.hideGui = false);
+		sleepTicks(2);
+		screenshot("drive-fuel.png");
+		onClient(() -> MC.options.hideGui = true);
 		hold(MC.options.keyLeft, true);
 		sleepTicks(12);
 		String turning = onClient(() -> {
@@ -743,9 +787,9 @@ public final class ClientScenario {
 		});
 		Thread.sleep(1000);
 		waitFor(() -> MC.getOverlay() == null, 60);
-		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.REAR_WINDOW, ModItems.FRONT_SIDE_WINDOW, ModItems.REAR_SIDE_WINDOW, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM)
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.REAR_WINDOW, ModItems.FRONT_SIDE_WINDOW, ModItems.REAR_SIDE_WINDOW, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM, ModItems.FUEL_BUCKET)
 				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
-		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Заднее стекло, Переднее боковое стекло, Заднее боковое стекло, Оси с валом, Железный брус, Дно машины"), "russian part names, got " + parts);
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Заднее стекло, Переднее боковое стекло, Заднее боковое стекло, Оси с валом, Железный брус, Дно машины, Ведро топлива"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
 		command("setblock " + at(pos) + " carworkbench:car_workbench");

@@ -5,6 +5,7 @@ import com.kirill.carworkbench.block.ModBlocks;
 
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -31,6 +32,10 @@ public final class ModItems {
 	public static final RegistryObject<Item> CAR_AXLES = part("car_axles");
 	public static final RegistryObject<Item> IRON_BEAM = part("iron_beam");
 	public static final RegistryObject<Item> CAR_BOTTOM = ITEMS.register("car_bottom", () -> new CarBottomItem(new Item.Properties()));
+
+	/** Не крафтится: его черпают из воды с углём, см. FuelBrewing. */
+	public static final RegistryObject<Item> FUEL_BUCKET = ITEMS.register("fuel_bucket",
+			() -> new Item(new Item.Properties().stacksTo(1).craftRemainder(Items.BUCKET)));
 
 	private ModItems() {
 	}

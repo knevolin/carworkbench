@@ -27,6 +27,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.DismountHelper;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -53,6 +54,8 @@ public class CarEntity extends Entity {
 	public static final float CUSHION = 0.4F, RIDER_EYES = 1.02F;
 	/** Место водителя: переднее левое. */
 	public static final int DRIVER_SEAT = 1;
+	/** Топливо считается в блоках пути: полный бак и одно ведро. */
+	public static final float TANK = 2000, FUEL_BUCKET = 500;
 	/** Столько же урона выдерживает лодка. */
 	private static final float STRENGTH = 4;
 
@@ -103,6 +106,8 @@ public class CarEntity extends Entity {
 	private Vec3 moveTarget = Vec3.ZERO;
 	private float spin, previousSpin, steer, previousSteer;
 	private float damage;
+	/** Остаток топлива в блоках пути. Знает только сервер, водителю он показывает проценты. */
+	private float fuel;
 	/** Сиденье, выбранное кликом, пока игрок садится. В остальное время -1. */
 	private int chosenSeat = -1;
 	/** Кто где сидел при сохранении: после входа в мир игрок возвращается на своё место. */
@@ -304,6 +309,19 @@ public class CarEntity extends Entity {
 		return hasEngine() && hasSteeringWheel() && isRaised();
 	}
 
+	public float getFuel() {
+		return fuel;
+	}
+
+	/** Остаток в процентах. Округляется вверх: ноль означает пустой бак. */
+	int fuelPercent() {
+		return Mth.ceil(fuel / TANK * 100);
+	}
+
+	void burnFuel(double blocks) {
+		fuel = Math.max(0, fuel - (float) blocks);
+	}
+
 	/** Ни один блок не заходит внутрь машины. */
 	public boolean isClearOfBlocks() {
 		return motion.boxes(Vec3.ZERO, getYRot()).stream().allMatch(box -> level().noCollision(this, box.deflate(0.03)));
@@ -338,6 +356,9 @@ public class CarEntity extends Entity {
 	@Override
 	public InteractionResult interactAt(Player player, Vec3 hit, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
+		if (stack.is(ModItems.FUEL_BUCKET.get())) {
+			return refuel(player, stack, hand);
+		}
 		if (stack.is(ModItems.WHEEL.get()) && hasAxles() && !isRaised()) {
 			return mountWheel(player, stack, hit);
 		}
@@ -365,6 +386,28 @@ public class CarEntity extends Entity {
 			playSound(open ? SoundEvents.IRON_TRAPDOOR_OPEN : SoundEvents.IRON_TRAPDOOR_CLOSE, 1, 1);
 		}
 		return InteractionResult.sidedSuccess(level().isClientSide);
+	}
+
+	/** Выливает ведро в бак и возвращает пустое. Ведро, которое не поместится целиком, не тратится. */
+	private InteractionResult refuel(Player player, ItemStack stack, InteractionHand hand) {
+		if (level().isClientSide) {
+			return InteractionResult.SUCCESS;
+		}
+		if (!hasEngine()) {
+			player.displayClientMessage(Component.translatable("message.carworkbench.no_engine_for_fuel"), true);
+			return InteractionResult.FAIL;
+		}
+		if (fuel + FUEL_BUCKET > TANK) {
+			player.displayClientMessage(Component.translatable("message.carworkbench.tank_full", fuelPercent()), true);
+			return InteractionResult.FAIL;
+		}
+		fuel += FUEL_BUCKET;
+		playSound(SoundEvents.BUCKET_EMPTY, 1, 1);
+		if (!player.getAbilities().instabuild) {
+			player.setItemInHand(hand, new ItemStack(Items.BUCKET));
+		}
+		player.displayClientMessage(Component.translatable("message.carworkbench.fuel", fuelPercent()), true);
+		return InteractionResult.CONSUME;
 	}
 
 	/** Сажает игрока на свободное сиденье, ближайшее к точке клика. С деталью машины в руке не сажает: такой клик нужен для сборки. */
@@ -812,6 +855,7 @@ public class CarEntity extends Entity {
 		entityData.set(HAS_STEERING_WHEEL, tag.getBoolean("SteeringWheel"));
 		entityData.set(HAS_WINDSHIELD, tag.getBoolean("Windshield"));
 		entityData.set(HAS_REAR_WINDOW, tag.getBoolean("RearWindow"));
+		fuel = Mth.clamp(tag.getFloat("Fuel"), 0, TANK);
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
 		entityData.set(TRUNK_OPEN, tag.getBoolean("TrunkOpen"));
 	}
@@ -835,6 +879,7 @@ public class CarEntity extends Entity {
 		tag.putBoolean("SteeringWheel", hasSteeringWheel());
 		tag.putBoolean("Windshield", hasWindshield());
 		tag.putBoolean("RearWindow", hasRearWindow());
+		tag.putFloat("Fuel", fuel);
 		tag.putBoolean("HoodOpen", isHoodOpen());
 		tag.putBoolean("TrunkOpen", isTrunkOpen());
 	}

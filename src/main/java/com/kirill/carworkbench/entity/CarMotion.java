@@ -52,16 +52,19 @@ final class CarMotion {
 		float gas = driver == null ? 0 : driver.zza;
 		float wheel = driver == null ? 0 : Mth.clamp(driver.xxa, -1, 1);
 		boolean ready = car.canDrive();
-		if (!ready && Math.abs(gas) > 0.01F && car.tickCount % 20 == 0) {
-			driver.displayClientMessage(Component.translatable("message.carworkbench.cannot_drive"), true);
+		// Без топлива машина не разгоняется, но катится дальше, слушается руля и тормозит.
+		boolean fueled = car.getFuel() > 0;
+		if (Math.abs(gas) > 0.01F && car.tickCount % 20 == 0) {
+			driver.displayClientMessage(!ready ? Component.translatable("message.carworkbench.cannot_drive")
+					: fueled ? Component.translatable("message.carworkbench.fuel", car.fuelPercent()) : Component.translatable("message.carworkbench.no_fuel"), true);
 		}
 		if (car.onGround()) {
 			if (driver == null || !ready) {
 				speed = approach(speed, 0, HAND_BRAKE);
 			} else if (gas > 0.01F) {
-				speed = speed < 0 ? approach(speed, 0, BRAKE) : approach(speed, MAX_SPEED, ACCELERATION);
+				speed = speed < 0 ? approach(speed, 0, BRAKE) : fueled ? approach(speed, MAX_SPEED, ACCELERATION) : approach(speed, 0, ROLLING);
 			} else if (gas < -0.01F) {
-				speed = speed > 0 ? approach(speed, 0, BRAKE) : approach(speed, -MAX_REVERSE, ACCELERATION);
+				speed = speed > 0 ? approach(speed, 0, BRAKE) : fueled ? approach(speed, -MAX_REVERSE, ACCELERATION) : approach(speed, 0, ROLLING);
 			} else {
 				speed = approach(speed, 0, ROLLING);
 			}
@@ -73,6 +76,10 @@ final class CarMotion {
 
 		float turn = turn();
 		move();
+		// Топливо тратит только газ: накатом, на тормозе и у стены расхода нет.
+		if (ready && gas * speed > 0 && Math.abs(gas) > 0.01F) {
+			car.burnFuel(Math.abs(speed));
+		}
 		if (Math.abs(speed) > 0.05) {
 			pushAside();
 		}

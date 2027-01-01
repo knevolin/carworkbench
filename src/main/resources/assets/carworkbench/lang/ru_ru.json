@@ -16,10 +16,15 @@
   "item.carworkbench.car_axles": "Оси с валом",
   "item.carworkbench.iron_beam": "Железный брус",
   "item.carworkbench.car_bottom": "Дно машины",
+  "item.carworkbench.fuel_bucket": "Ведро топлива",
   "entity.carworkbench.car": "Машина",
   "message.carworkbench.no_room_for_bottom": "Не хватает места: нужно 2×4 свободных блока. Отойдите подальше",
   "message.carworkbench.no_room_to_rise": "Машине некуда подняться на колёса: сверху что-то мешает",
   "message.carworkbench.no_free_seat": "Нет свободного сиденья",
+  "message.carworkbench.fuel": "Топливо: %s%%",
+  "message.carworkbench.no_fuel": "В баке пусто: залейте ведро топлива",
+  "message.carworkbench.tank_full": "Ведро не поместится: в баке уже %s%%",
+  "message.carworkbench.no_engine_for_fuel": "Сначала поставьте двигатель",
   "message.carworkbench.cannot_drive": "Машина не поедет: нужны двигатель, руль и четыре колеса",
   "message.carworkbench.no_room_for_body": "Не хватает места для кузова над дном"
 }

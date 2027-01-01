@@ -263,6 +263,15 @@ def rear_side_window(d):
     front_side_window(d, mirror=True)
 
 
+def fuel_bucket(d):
+    """Ведро с янтарным топливом."""
+    d.arc((2, 0, 13, 9), 180, 360, fill=DARK)
+    d.polygon(((2, 5), (13, 5), (11, 14), (4, 14)), fill=STEEL, outline=EDGE)
+    d.line((4, 7, 5, 12), fill=LIGHT)
+    d.ellipse((2, 3, 13, 7), fill=(214, 140, 28), outline=EDGE)
+    d.line((5, 4, 9, 4), fill=(250, 198, 84))
+
+
 def car_axles(d):
     """Оси с валом сверху, 32x32: вал вдоль машины, на концах осей ступицы."""
     metal, light, dark, edge = (158, 164, 172), (214, 219, 226), (104, 110, 118), (52, 55, 62)
@@ -343,7 +352,7 @@ def gui():
 if __name__ == "__main__":
     gui()
     wheel()
-    for part in (engine, steering_wheel, seat, iron_beam):
+    for part in (engine, steering_wheel, seat, iron_beam, fuel_bucket):
         item(part.__name__, part)
     for name in ("car_body", "car_side"):
         item(name, crown_victoria, 32)

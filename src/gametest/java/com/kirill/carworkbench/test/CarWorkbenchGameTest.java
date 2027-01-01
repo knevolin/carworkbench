@@ -25,6 +25,7 @@ import com.mojang.logging.LogUtils;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -1380,6 +1381,149 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Четыре древесных угля в источнике 2x2 и пустое ведро дают топливо. Меньше угля, другой уголь или неполный источник – обычная вода. */
+	@GameTest(template = "empty")
+	public static void fuelIsBrewed(GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		Item fuel = ModItems.FUEL_BUCKET.get();
+		pool(helper, 4);
+		for (int corner = 0; corner < 4; corner++) {
+			charcoal(helper, Items.CHARCOAL, 1, 1, 2);
+			scoop(helper, player, new ItemStack(Items.BUCKET), corner);
+			helper.assertTrue(player.getMainHandItem().is(fuel) && sources(helper) == 4 && dropsOf(helper).isEmpty(), "4 charcoal must give fuel, spend the charcoal and keep the water, corner " + corner + ", got " + player.getMainHandItem());
+		}
+		// Лишний уголь остаётся, вёдра из стопки тратятся по одному.
+		charcoal(helper, Items.CHARCOAL, 9);
+		scoop(helper, player, new ItemStack(Items.BUCKET, 16), 0);
+		helper.assertTrue(player.getMainHandItem().is(Items.BUCKET) && player.getMainHandItem().getCount() == 15 && player.getInventory().countItem(fuel) == 1, "one bucket of the stack must be filled");
+		scoop(helper, player, new ItemStack(Items.BUCKET), 3);
+		List<ItemEntity> rest = entities(helper, EntityType.ITEM);
+		helper.assertTrue(player.getMainHandItem().is(fuel) && rest.size() == 1 && rest.get(0).getItem().getCount() == 1, "9 charcoal must give 2 buckets and leave 1");
+		// Оставшегося угля мало: ведро наполняется водой, как обычно.
+		scoop(helper, player, new ItemStack(Items.BUCKET), 0);
+		helper.assertTrue(player.getMainHandItem().is(Items.WATER_BUCKET) && sources(helper) == 3 && dropsOf(helper).size() == 1, "1 charcoal must give plain water");
+		rest.forEach(ItemEntity::discard);
+
+		pool(helper, 4);
+		charcoal(helper, Items.COAL, 4);
+		scoop(helper, player, new ItemStack(Items.BUCKET), 0);
+		helper.assertTrue(player.getMainHandItem().is(Items.WATER_BUCKET), "plain coal must not give fuel");
+		entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+		pool(helper, 3);
+		charcoal(helper, Items.CHARCOAL, 4);
+		scoop(helper, player, new ItemStack(Items.BUCKET), 0);
+		helper.assertTrue(player.getMainHandItem().is(Items.WATER_BUCKET) && dropsOf(helper).size() == 1, "3 water sources must not give fuel");
+
+		pool(helper, 4);
+		player.setGameMode(GameType.CREATIVE);
+		player.getInventory().clearContent();
+		scoop(helper, player, new ItemStack(Items.BUCKET), 0);
+		helper.assertTrue(player.getMainHandItem().is(Items.BUCKET) && player.getInventory().countItem(fuel) == 1 && dropsOf(helper).isEmpty(), "creative player must get fuel too");
+		pool(helper, 0);
+		finish(helper, player);
+	}
+
+	/** Каменная площадка с ямой 2x2, в ней столько источников воды. */
+	private static void pool(GameTestHelper helper, int water) {
+		for (int x = 0; x < 8; x++) {
+			for (int z = 0; z < 8; z++) {
+				helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+				helper.setBlock(new BlockPos(x, 2, z), Blocks.STONE);
+			}
+		}
+		for (int i = 0; i < water; i++) {
+			helper.setBlock(new BlockPos(3 + i % 2, 2, 3 + i / 2), Blocks.WATER);
+		}
+	}
+
+	private static int sources(GameTestHelper helper) {
+		return (int) IntStream.range(0, 4).filter(i -> helper.getBlockState(new BlockPos(3 + i % 2, 2, 3 + i / 2)).getFluidState().isSource()).count();
+	}
+
+	private static void charcoal(GameTestHelper helper, Item coal, int... stacks) {
+		for (int i = 0; i < stacks.length; i++) {
+			Vec3 place = helper.absoluteVec(new Vec3(3.5 + i % 2, 2.7, 3.5 + i / 2));
+			helper.getLevel().addFreshEntity(new ItemEntity(helper.getLevel(), place.x, place.y, place.z, new ItemStack(coal, stacks[i])));
+		}
+	}
+
+	/** Черпает ведром из угла бассейна, как настоящий правый клик. */
+	private static void scoop(GameTestHelper helper, ServerPlayer player, ItemStack bucket, int corner) {
+		player.getInventory().clearContent();
+		player.setItemInHand(InteractionHand.MAIN_HAND, bucket);
+		player.moveTo(helper.absoluteVec(new Vec3(4, 3, 1.5)));
+		player.lookAt(EntityAnchorArgument.Anchor.EYES, helper.absoluteVec(new Vec3(3.5 + corner % 2, 2.8, 3.5 + corner / 2)));
+		player.gameMode.useItem(player, helper.getLevel(), bucket, InteractionHand.MAIN_HAND);
+	}
+
+	/** Ведро заливается в машину с двигателем, топливо тратится только на газу, без него машина докатывается и стоит. */
+	@GameTest(template = "empty")
+	public static void carNeedsFuel(GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		arena(helper, Blocks.STONE);
+		Item fuel = ModItems.FUEL_BUCKET.get();
+		CarEntity car = carInArena(helper, 0, "Engine");
+		float before = car.getFuel();
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(fuel));
+		clickSeat(car, player, 1);
+		helper.assertTrue(car.getFuel() == before && player.getMainHandItem().is(fuel) && !player.isPassenger(), "no engine: fuel must not be spent");
+
+		for (float yaw : new float[] {0, 130}) {
+			String where = ", yaw " + yaw;
+			car = carInArena(helper, yaw, "Fuel");
+			Vec3 start = car.position();
+			player.getInventory().clearContent();
+			player.startRiding(car, true);
+			drive(car, player, 1, 0, 30);
+			drive(car, player, -1, 0, 30);
+			helper.assertTrue(car.position().equals(start) && car.getFuel() == 0, "must not drive without fuel" + where);
+			leave(player);
+			for (int bucket = 1; bucket <= 4; bucket++) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(fuel));
+				clickSeat(car, player, bucket - 1);
+				helper.assertTrue(car.getFuel() == bucket * CarEntity.FUEL_BUCKET && player.getMainHandItem().is(Items.BUCKET) && !player.isPassenger(), "bucket " + bucket + " must fill the tank and come back empty" + where);
+			}
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(fuel));
+			clickSeat(car, player, 1);
+			helper.assertTrue(car.getFuel() == CarEntity.TANK && player.getMainHandItem().is(fuel) && !player.isPassenger(), "full tank must not take the bucket" + where);
+
+			player.getInventory().clearContent();
+			player.startRiding(car, true);
+			drive(car, player, 1, 0, 25);
+			double way = car.position().distanceTo(start);
+			float left = car.getFuel();
+			helper.assertTrue(way > 4 && Math.abs(CarEntity.TANK - left - way) < 0.1, "fuel must be spent by distance: " + way + " blocks, left " + left + where);
+			Vec3 rolling = car.position();
+			drive(car, player, 0, 0, 5);
+			drive(car, player, -1, 0, 5);
+			helper.assertTrue(car.getFuel() == left && car.position().distanceTo(rolling) > 1, "rolling and braking must be free" + where);
+			leave(player);
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(car.save(saved), "car must be saved");
+			CarEntity loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.getFuel() == left, "fuel must survive saving" + where);
+			saved.remove("Fuel");
+			loaded = new CarEntity(ModEntities.CAR.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.getFuel() == 0 && loaded.hasEngine() && loaded.hasBody(), "old cars must load with an empty tank" + where);
+
+			// Три блока пути: топливо кончается на ходу.
+			car = carInArena(helper, yaw, "Fuel");
+			car.saveWithoutId(saved = new CompoundTag());
+			saved.putFloat("Fuel", 3);
+			car.load(saved);
+			player.startRiding(car, true);
+			drive(car, player, 1, 0, 100);
+			way = car.position().distanceTo(start);
+			helper.assertTrue(car.getFuel() == 0 && car.getSpeed() == 0 && way > 4 && way < 15, "must roll to a stop without fuel, got " + way + where);
+			leave(player);
+		}
+		arena(helper, Blocks.AIR);
+		finish(helper, player);
+	}
+
 	/** Стена останавливает, на блок машина заезжает, с края падает, моба отталкивает. Случайная езда между столбами никогда не заводит в блок. */
 	@GameTest(template = "empty")
 	public static void carMeetsObstacles(GameTestHelper helper) {
@@ -1502,6 +1646,7 @@ public final class CarWorkbenchGameTest {
 		for (String part : List.of("Body", "Axles", "Engine", "SteeringWheel")) {
 			parts.putBoolean(part, !part.equals(without));
 		}
+		parts.putFloat("Fuel", without.equals("Fuel") ? 0 : CarEntity.TANK);
 		parts.putByte("Wheels", (byte) 15);
 		parts.putByte("Seats", (byte) 15);
 		CompoundTag tag = new CompoundTag();
