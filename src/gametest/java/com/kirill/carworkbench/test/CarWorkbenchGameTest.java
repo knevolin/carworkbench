@@ -867,6 +867,59 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Стёкла от легковой ставятся только на кузов: лобовое и по одному в дверь. Они сохраняются, не мешают садиться и снимаются перед кузовом. */
+	@GameTest(template = "empty")
+	public static void truckWindows(GameTestHelper helper) {
+		Item windshield = ModItems.WINDSHIELD.get();
+		Item side = ModItems.FRONT_SIDE_WINDOW.get();
+		Vec3 left = new Vec3(3.2, 0, 1.5);
+		Vec3 right = new Vec3(-3.2, 0, 1.5);
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+		placeCar(helper, player);
+		TowTruckEntity truck = trucks(helper).get(0);
+		for (Item glass : List.of(windshield, side)) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(glass));
+			clickTruck(truck, player, left, new Vec3(1.4, 0.2, 1.5));
+			helper.assertTrue(player.getMainHandItem().getCount() == 1, "glass needs the body");
+		}
+		for (Item part : List.of(ModItems.TRUCK_BODY.get(), ModItems.SEAT.get())) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+			clickTruck(truck, player, left, new Vec3(1.4, 0.2, 1.5));
+		}
+		for (Item other : List.of(ModItems.REAR_SIDE_WINDOW.get(), ModItems.REAR_WINDOW.get())) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(other));
+			clickTruck(truck, player, left, new Vec3(1.4, 2, 1.5));
+			helper.assertTrue(player.getMainHandItem().getCount() == 1 && player.getVehicle() == null, other + " does not fit the truck");
+		}
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(side, 3));
+		clickTruck(truck, player, right, new Vec3(-1.4, 2, 1.5));
+		helper.assertTrue(truck.hasSideWindow(0) && !truck.hasSideWindow(1), "glass must go to the clicked door");
+		clickTruck(truck, player, left, new Vec3(1.4, 2, 1.5));
+		clickTruck(truck, player, left, new Vec3(1.4, 2, 1.5));
+		helper.assertTrue(truck.sideWindowCount() == 2 && player.getMainHandItem().getCount() == 1, "there are two doors");
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(windshield, 2));
+		clickTruck(truck, player, left, new Vec3(1.4, 2, 1.5));
+		clickTruck(truck, player, left, new Vec3(1.4, 2, 1.5));
+		helper.assertTrue(truck.hasWindshield() && player.getMainHandItem().getCount() == 1 && player.getVehicle() == null, "there is one windshield");
+
+		CompoundTag saved = new CompoundTag();
+		helper.assertTrue(truck.save(saved), "truck must be saved");
+		TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(loaded.hasWindshield() && loaded.sideWindowCount() == 2, "glass must survive saving");
+
+		player.getInventory().clearContent();
+		clickTruck(truck, player, left, new Vec3(1.4, 2, 1.5));
+		helper.assertTrue(player.getVehicle() == truck, "glass must not stop the driver");
+		leave(player);
+		for (Item expected : List.of(windshield, side, side, ModItems.TRUCK_BODY.get())) {
+			truck.getParts()[1].hurt(player.damageSources().playerAttack(player), 4);
+			helper.assertTrue(dropsOf(helper).equals(List.of(expected)), "must drop " + expected + ", got " + dropsOf(helper));
+			entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+		}
+		finish(helper, player);
+	}
+
 	/** Кнопки двигают крюк, клик по дну цепляет машину любым концом, она едет следом, переживает сохранение и отцепляется. */
 	@GameTest(template = "empty", timeoutTicks = 1200)
 	public static void truckTowsCar(GameTestHelper helper) {

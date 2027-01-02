@@ -557,6 +557,21 @@ public final class ClientScenario {
 		look(center.add(3, 1.2, -1.45));
 		press(MC.options.keyUse);
 		waitFor(() -> !clientTruck().isHoodOpen() && clientTruck().hoodSwing.get(1) == 0, 10);
+		for (Item glass : List.of(ModItems.WINDSHIELD.get(), ModItems.FRONT_SIDE_WINDOW.get())) {
+			int count = glass == ModItems.WINDSHIELD.get() ? 1 : 2;
+			command("item replace entity @s weapon.mainhand with " + ForgeRegistries.ITEMS.getKey(glass) + " " + count);
+			command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x + 1.6, center.y, center.z - 3.2));
+			waitFor(() -> MC.player.getMainHandItem().is(glass) && MC.player.position().distanceTo(center.add(1.6, 0, -3.2)) < 0.1, 15);
+			look(center.add(1.6, 2, -1.4));
+			for (int left = count - 1; left >= 0; left--) {
+				int rest = left;
+				press(MC.options.keyUse);
+				waitFor(() -> MC.player.getMainHandItem().getCount() == rest, 10);
+				sleepTicks(5);
+			}
+		}
+		check(onClient(() -> clientTruck().hasWindshield() && clientTruck().sideWindowCount() == 2), "glass must be mounted");
+		truckShot("truck-glass.png", center, 4.5, 2.4, -3);
 		truckShot("truck-front.png", center, 7, 2.6, -5);
 		truckShot("truck-side.png", center, 0, 1.0, -7.5);
 		truckShot("truck-back.png", center, -7, 2.6, -5);
@@ -564,7 +579,7 @@ public final class ClientScenario {
 
 		Vec3 parked = towCar(driveTruck(center, "truck"));
 
-		// Удары в творческом режиме по заднему концу: стрела, капот, двигатель, кузов, руль, сиденья, колёса, ходовая часть, дно.
+		// Удары в творческом режиме по заднему концу: стрела, капот, двигатель, стёкла, кузов, руль, сиденья, колёса, ходовая часть, дно.
 		command("gamemode creative");
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", parked.x - 3.6, parked.y, parked.z - 3.2));
 		waitFor(() -> MC.player.position().distanceTo(parked.add(-3.6, 0, -3.2)) < 0.1, 15);
@@ -577,6 +592,15 @@ public final class ClientScenario {
 		sleepTicks(10);
 		press(MC.options.keyAttack);
 		waitFor(() -> clientTruck() != null && !clientTruck().hasEngine(), 10);
+		sleepTicks(10);
+		press(MC.options.keyAttack);
+		waitFor(() -> clientTruck() != null && !clientTruck().hasWindshield(), 10);
+		for (int left = 1; left >= 0; left--) {
+			int windows = left;
+			sleepTicks(10);
+			press(MC.options.keyAttack);
+			waitFor(() -> clientTruck() != null && clientTruck().sideWindowCount() == windows, 10);
+		}
 		sleepTicks(10);
 		press(MC.options.keyAttack);
 		waitFor(() -> clientTruck() != null && !clientTruck().hasBody(), 10);

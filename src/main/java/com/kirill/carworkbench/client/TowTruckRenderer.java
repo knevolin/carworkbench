@@ -67,6 +67,16 @@ public class TowTruckRenderer extends EntityRenderer<TowTruckEntity> {
 			TowTruckModel.STEERING_COLUMN.render(poseStack.last(), buffer, light);
 		}
 		carParts(truck, partialTick, poseStack, buffers, light);
+		// Стёкла прозрачные, поэтому последними: сквозь них видно остальное.
+		VertexConsumer glass = buffers.getBuffer(RenderType.entityNoOutline(CarRenderer.TEXTURE));
+		if (truck.hasWindshield()) {
+			TowTruckModel.WINDSHIELD.render(poseStack.last(), glass, light);
+		}
+		for (int window = 0; window < TowTruckEntity.SIDE_WINDOWS_COUNT; window++) {
+			if (truck.hasSideWindow(window)) {
+				TowTruckModel.SIDE_WINDOWS[window].render(poseStack.last(), glass, light);
+			}
+		}
 		poseStack.popPose();
 		super.render(truck, yaw, partialTick, poseStack, buffers, light);
 	}

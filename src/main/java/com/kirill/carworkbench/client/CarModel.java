@@ -17,7 +17,9 @@ import org.joml.Vector3f;
  */
 final class CarModel {
 	private static final int SILVER = 0, LIGHT = 1, DARK = 2, STEEL = 3, STEEL_DARK = 4, BLACK = 5, CHROME = 6, HEADLIGHT = 7;
-	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11, RED = 12, LEATHER = 13, LEATHER_LIGHT = 14, GLASS = 15;
+	private static final int TAILLIGHT = 8, GRILLE = 9, PLATE = 10, AMBER = 11, RED = 12, LEATHER = 13, LEATHER_LIGHT = 14;
+	/** Стёкла есть и у эвакуатора. */
+	static final int GLASS = 15;
 	/** Плиток в ряду текстуры. */
 	private static final int TILES = 4;
 

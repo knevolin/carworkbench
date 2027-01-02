@@ -32,6 +32,9 @@ final class TowTruckModel {
 	/** Подставки под сиденья: номера те же, что в TowTruckEntity. */
 	static final float SEAT_BASE = 0.655F;
 	static final CarModel[] SEAT_BASES = {seatBase(0), seatBase(1)};
+	/** Стёкла. Цвет берётся из картинки легковой: в ней он прозрачный. */
+	static final CarModel WINDSHIELD = windshield();
+	static final CarModel[] SIDE_WINDOWS = {sideWindow(0), sideWindow(1)};
 	static final CarModel BOOM = boom();
 	/** Конец стрелы выдвигается вдоль неё на столько: вниз-вверх и назад. */
 	static final float TIP_SLIDE_Y = 0.083F, TIP_SLIDE_Z = -0.95F;
@@ -188,6 +191,22 @@ final class TowTruckModel {
 				tube(m, STEEL_DARK, new Vector3f(side * 1.20F, 0.56F, z), new Vector3f(side * 1.20F, 0.56F, z + 0.08F), 0.25F);
 			}
 		}
+	}
+
+	private static CarModel windshield() {
+		CarModel m = new CarModel();
+		for (int side : new int[] {-1, 1}) {
+			// Две половины по сторонам от средней стойки.
+			m.quad(CarModel.GLASS, new Vector3f(0, 2, 1), new Vector3f(side * 0.04F, 1.60F, 2.20F), new Vector3f(side * 1.28F, 1.60F, 2.20F), new Vector3f(side * 1.28F, 2.62F, 2.20F), new Vector3f(side * 0.04F, 2.62F, 2.20F));
+		}
+		return m;
+	}
+
+	private static CarModel sideWindow(int window) {
+		CarModel m = new CarModel();
+		float x = Math.signum(TowTruckEntity.seatX(window)) * 1.33F;
+		m.quad(CarModel.GLASS, new Vector3f(0, 2, 1.5F), new Vector3f(x, 1.60F, 1.24F), new Vector3f(x, 1.60F, 2.12F), new Vector3f(x, 2.46F, 2.12F), new Vector3f(x, 2.46F, 1.24F));
+		return m;
 	}
 
 	/** Капот: белый верх с синей полосой и боковины с молниями, между решёткой и кабиной. */

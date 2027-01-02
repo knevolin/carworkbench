@@ -81,6 +81,10 @@ public class TowTruckEntity extends DrivableEntity {
 	private static final EntityDataAccessor<Float> HOOK_TARGET = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.FLOAT);
 	/** Номер машины на буксире, 0 – никого. */
 	private static final EntityDataAccessor<Integer> TOWED = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.INT);
+	/** Стёкла от легковой: лобовое и по одному переднему боковому в каждой двери, по биту на дверь. */
+	public static final int SIDE_WINDOWS_COUNT = 2;
+	private static final EntityDataAccessor<Boolean> HAS_WINDSHIELD = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Byte> SIDE_WINDOWS = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BYTE);
 	private static final EntityDataAccessor<Boolean> HAS_BODY = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
 
 	private static final EntityDataAccessor<Boolean> HAS_CHASSIS = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
@@ -143,6 +147,8 @@ public class TowTruckEntity extends DrivableEntity {
 		entityData.define(HOOK_TARGET, 0F);
 		entityData.define(TOWED, 0);
 		entityData.define(HAS_BODY, false);
+		entityData.define(HAS_WINDSHIELD, false);
+		entityData.define(SIDE_WINDOWS, (byte) 0);
 		entityData.define(HAS_CHASSIS, false);
 		entityData.define(WHEELS, 0);
 		entityData.define(HAS_BOOM, false);
@@ -196,6 +202,19 @@ public class TowTruckEntity extends DrivableEntity {
 	@Override
 	protected boolean isRaised() {
 		return wheelCount() == WHEELS_COUNT;
+	}
+
+	public boolean hasWindshield() {
+		return entityData.get(HAS_WINDSHIELD);
+	}
+
+	/** Стороны те же, что у сидений: 0 справа, 1 слева. */
+	public boolean hasSideWindow(int window) {
+		return (entityData.get(SIDE_WINDOWS) >> window & 1) != 0;
+	}
+
+	public int sideWindowCount() {
+		return Integer.bitCount(entityData.get(SIDE_WINDOWS));
 	}
 
 	/** Сиденье 0 справа, 1 слева: там же водитель и в легковой. */
@@ -352,6 +371,9 @@ public class TowTruckEntity extends DrivableEntity {
 		}
 		if (stack.is(ModItems.SEAT.get()) && seatCount() < SEATS_COUNT) {
 			return mountNearest(player, stack, hit, SEATS, (1 << SEATS_COUNT) - 1, TowTruckEntity::seatX, TowTruckEntity::seatZ, SoundEvents.NETHERITE_BLOCK_PLACE);
+		}
+		if (hasBody() && stack.is(ModItems.FRONT_SIDE_WINDOW.get()) && sideWindowCount() < SIDE_WINDOWS_COUNT) {
+			return mountNearest(player, stack, hit, SIDE_WINDOWS, (1 << SIDE_WINDOWS_COUNT) - 1, TowTruckEntity::seatX, TowTruckEntity::seatZ, SoundEvents.GLASS_PLACE);
 		}
 		EntityDataAccessor<Boolean> part = partFor(stack);
 		if (part != null && !entityData.get(part)) {
@@ -550,7 +572,7 @@ public class TowTruckEntity extends DrivableEntity {
 		}
 		if (!level().isClientSide) {
 			entityData.set(part, true);
-			playSound(SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
+			playSound(part == HAS_WINDSHIELD ? SoundEvents.GLASS_PLACE : SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
 			if (!player.getAbilities().instabuild) {
 				stack.shrink(1);
 			}
@@ -558,7 +580,7 @@ public class TowTruckEntity extends DrivableEntity {
 		return InteractionResult.sidedSuccess(level().isClientSide);
 	}
 
-	/** Какую деталь ставит этот предмет. Стрела и капот держатся на кузове, без него их не поставить. */
+	/** Какую деталь ставит этот предмет. Стрела, капот и стёкла держатся на кузове, без него их не поставить. */
 	private EntityDataAccessor<Boolean> partFor(ItemStack stack) {
 		if (stack.is(ModItems.TRUCK_BODY.get())) {
 			return HAS_BODY;
@@ -575,13 +597,16 @@ public class TowTruckEntity extends DrivableEntity {
 		if (stack.is(ModItems.TRUCK_ENGINE.get()) && (!hasHood() || isHoodOpen())) {
 			return HAS_ENGINE;
 		}
+		if (hasBody() && stack.is(ModItems.WINDSHIELD.get())) {
+			return HAS_WINDSHIELD;
+		}
 		if (hasBody() && stack.is(ModItems.TRUCK_BOOM.get())) {
 			return HAS_BOOM;
 		}
 		return hasBody() && stack.is(ModItems.TRUCK_HOOD.get()) ? HAS_HOOD : null;
 	}
 
-	/** Удары снимают стрелу, капот, двигатель, кузов, руль, сиденья и колёса по одному, ходовую часть, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают стрелу, капот, двигатель, стёкла, кузов, руль, сиденья и колёса по одному, ходовую часть, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -610,6 +635,14 @@ public class TowTruckEntity extends DrivableEntity {
 			} else if (hasEngine()) {
 				entityData.set(HAS_ENGINE, false);
 				drop(drop, ModItems.TRUCK_ENGINE.get());
+			} else if (hasWindshield()) {
+				entityData.set(HAS_WINDSHIELD, false);
+				playSound(SoundEvents.GLASS_BREAK, 1, 1);
+				drop(drop, ModItems.WINDSHIELD.get());
+			} else if (sideWindowCount() > 0) {
+				removeLast(SIDE_WINDOWS);
+				playSound(SoundEvents.GLASS_BREAK, 1, 1);
+				drop(drop, ModItems.FRONT_SIDE_WINDOW.get());
 			} else if (hasBody()) {
 				entityData.set(HAS_BODY, false);
 				drop(drop, ModItems.TRUCK_BODY.get());
@@ -674,6 +707,8 @@ public class TowTruckEntity extends DrivableEntity {
 	protected void readAdditionalSaveData(CompoundTag tag) {
 		super.readAdditionalSaveData(tag);
 		entityData.set(HAS_BODY, tag.getBoolean("Body"));
+		entityData.set(HAS_WINDSHIELD, tag.getBoolean("Windshield"));
+		entityData.set(SIDE_WINDOWS, (byte) (tag.getByte("SideWindows") & 3));
 		hook = previousHook = Mth.clamp(tag.getFloat("Hook"), 0, 1);
 		entityData.set(HOOK_TARGET, Mth.clamp(tag.getFloat("HookTarget"), 0, 1));
 		savedTowed = tag.hasUUID("Towed") ? tag.getUUID("Towed") : null;
@@ -689,6 +724,8 @@ public class TowTruckEntity extends DrivableEntity {
 	protected void addAdditionalSaveData(CompoundTag tag) {
 		super.addAdditionalSaveData(tag);
 		tag.putBoolean("Body", hasBody());
+		tag.putBoolean("Windshield", hasWindshield());
+		tag.putByte("SideWindows", entityData.get(SIDE_WINDOWS));
 		tag.putFloat("Hook", hook);
 		tag.putFloat("HookTarget", entityData.get(HOOK_TARGET));
 		UUID car = towed != null ? towed.getUUID() : savedTowed;
