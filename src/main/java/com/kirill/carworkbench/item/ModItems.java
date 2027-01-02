@@ -39,6 +39,15 @@ public final class ModItems {
 	public static final RegistryObject<Item> FUEL_BUCKET = ITEMS.register("fuel_bucket",
 			() -> new Item(new Item.Properties().stacksTo(1).craftRemainder(Items.BUCKET)));
 
+	/** Эвакуатор: отдельная машина. Бок собирается только на большом верстаке. */
+	public static final RegistryObject<Item> TRUCK_SIDE = part("truck_side");
+	public static final RegistryObject<Item> TRUCK_BODY = part("truck_body");
+	public static final RegistryObject<Item> TRUCK_CHASSIS = part("truck_chassis");
+	public static final RegistryObject<Item> TRUCK_WHEEL = part("truck_wheel");
+	public static final RegistryObject<Item> TRUCK_BOOM = part("truck_boom");
+	public static final RegistryObject<Item> TRUCK_HOOD = part("truck_hood");
+	public static final RegistryObject<Item> TRUCK_BOTTOM = ITEMS.register("truck_bottom", () -> new TruckBottomItem(new Item.Properties()));
+
 	private ModItems() {
 	}
 

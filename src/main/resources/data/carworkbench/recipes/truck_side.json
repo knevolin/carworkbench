@@ -1,0 +1,21 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "   CCC        ",
+    "   C C        ",
+    "IIIC CIIIIIIII",
+    "IIIC CII IIIII",
+    "I IIIIII I I I"
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    },
+    "C": {
+      "tag": "forge:ingots/copper"
+    }
+  },
+  "result": {
+    "item": "carworkbench:truck_side"
+  }
+}

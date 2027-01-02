@@ -11,6 +11,8 @@ import java.util.stream.Stream;
 import com.kirill.carworkbench.CarWorkbenchMod;
 import com.kirill.carworkbench.block.ModBlocks;
 import com.kirill.carworkbench.entity.CarEntity;
+import com.kirill.carworkbench.entity.TowTruckEntity;
+import com.kirill.carworkbench.entity.TowTruckPart;
 import com.kirill.carworkbench.client.CarWorkbenchScreen;
 import com.kirill.carworkbench.item.ModCreativeTabs;
 import com.kirill.carworkbench.item.ModItems;
@@ -58,6 +60,7 @@ import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -174,6 +177,9 @@ public final class ClientScenario {
 			bigPart("car-bottom-craft.png", ModItems.CAR_BOTTOM.get(), " I  IIII  I " + " IIIIIIIIII " + " IIIIIIIIII " + " I  IIII  I ");
 			car(pos);
 		}
+		if (parts.contains("1") || parts.contains("block") || parts.contains("truck")) {
+			truck(pos);
+		}
 		if (parts.contains("1") || parts.contains("parts")) {
 			command("gamemode survival");
 			command("setblock " + at(pos) + " carworkbench:car_workbench");
@@ -195,6 +201,21 @@ public final class ClientScenario {
 			bigPart("seat-craft.png", ModItems.SEAT.get(), "   L        " + "   L        " + "  LL        " + "  NN        ");
 			// Раскладка со снимка экрана пользователя, один в один.
 			bigPart("steering-wheel-craft.png", ModItems.STEERING_WHEEL.get(), "    NIN     " + "    IRI     " + "    NIN     " + " ".repeat(12));
+			// Бок эвакуатора со снимка экрана пользователя, один в один, на большом верстаке.
+			command("setblock " + at(pos) + " carworkbench:large_car_workbench");
+			bigPart("truck-side-craft.png", ModItems.TRUCK_SIDE.get(), " ".repeat(40) + "      CCC           " + "      C C           " + "   IIIC CIIIIIIII   " + "   IIIC CII IIIII   " + "   I IIIIII I I I   " + " ".repeat(20));
+			// Дно эвакуатора с того же верстака, на том же месте.
+			String cut = "   I  IIIII  II  I  ";
+			String full = "   " + "I".repeat(15) + "  ";
+			bigPart("truck-bottom-craft.png", ModItems.TRUCK_BOTTOM.get(), " ".repeat(20) + cut + full.repeat(4) + cut + " ".repeat(20));
+			String axles = "   I       I  I  I  ";
+			bigPart("truck-chassis-craft.png", ModItems.TRUCK_CHASSIS.get(), axles.repeat(3) + full + axles.repeat(3) + " ".repeat(20));
+			String gap = " ".repeat(16);
+			bigPart("truck-wheel-craft.png", ModItems.TRUCK_WHEEL.get(), " KK " + gap + "KIIK" + gap + "KIIK" + gap + " KK " + gap + " ".repeat(80));
+			String edge = " ".repeat(11);
+			bigPart("truck-boom-craft.png", ModItems.TRUCK_BOOM.get(), "    IIII " + edge + "   ITIITI" + edge + "  II    H" + edge + " ITI    H" + edge + "IIIII    " + edge + " ".repeat(60));
+			bigPart("truck-hood-craft.png", ModItems.TRUCK_HOOD.get(), "IIII" + gap + "CCCC" + gap + "C   " + gap + " ".repeat(100));
+			command("setblock " + at(pos) + " carworkbench:car_workbench");
 			bigPart("iron-beam.png", ModItems.IRON_BEAM.get(), " ".repeat(12) + "    III     ");
 		}
 		if (parts.contains("1") || parts.contains("window")) {
@@ -434,6 +455,126 @@ public final class ClientScenario {
 			waitFor(() -> done == 20 ? clientCar() == null : clientCar() != null && !clientCar().hasTrunk() && clientCar().hasHood() == done < 1 && clientCar().hasEngine() == done < 2 && clientCar().hasWindshield() == done < 3 && clientCar().hasRearWindow() == done < 4 && clientCar().sideWindowCount() == Math.max(0, Math.min(4, 8 - done)) && clientCar().hasBody() == done < 9
 					&& clientCar().hasSteeringWheel() == done < 10 && clientCar().seatCount() == Math.max(0, Math.min(4, 14 - done)) && clientCar().wheelCount() == Math.max(0, Math.min(4, 18 - done)) && clientCar().hasAxles() == done < 19, 5);
 		}
+	}
+
+	/** Эвакуатор: дно и кузов настоящими кликами, причём кузов – кликом по самому концу. Снимки со всех сторон, потом разборка. */
+	private static void truck(BlockPos pos) throws Exception {
+		command("gamemode creative");
+		command("clear @s");
+		Vec3 stand = Vec3.atBottomCenterOf(pos).add(0, 0, 40);
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f 0 30", stand.x, stand.y, stand.z));
+		command("gamemode survival");
+		command("item replace entity @s weapon.mainhand with carworkbench:truck_bottom");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.TRUCK_BOTTOM.get()) && MC.player.position().distanceTo(stand) < 0.1, 15);
+		sleepTicks(20);
+		target = stand.add(0, 0, 3.4);
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck() != null && MC.player.getMainHandItem().isEmpty(), 10);
+		sleepTicks(20);
+		Vec3 center = onClient(() -> clientTruck().position());
+		check(onClient(() -> !clientTruck().hasBody() && Math.abs(clientTruck().getBoundingBox().getXsize() - 8) < 1.0E-6 && Math.abs(clientTruck().getBoundingBox().getZsize() - 3) < 1.0E-6), "client must see an 8x3 bottom");
+		onClient(() -> MC.options.hideGui = true);
+		truckShot("truck-bottom.png", center, 3.5, 3.6, -5);
+
+		command("item replace entity @s weapon.mainhand with carworkbench:truck_chassis");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x, center.y, center.z - 3.2));
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.TRUCK_CHASSIS.get()) && MC.player.position().distanceTo(center.add(0, 0, -3.2)) < 0.1, 15);
+		look(center.add(0.2, 0.2, -1.45));
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().hasChassis() && MC.player.getMainHandItem().isEmpty(), 10);
+		truckShot("truck-chassis.png", center, 3.5, 3.6, -5);
+
+		// Восемь колёс восемью кликами с одного места.
+		command("item replace entity @s weapon.mainhand with carworkbench:truck_wheel 8");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x, center.y, center.z - 3.2));
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.TRUCK_WHEEL.get()) && MC.player.position().distanceTo(center.add(0, 0, -3.2)) < 0.1, 15);
+		look(center.add(0.2, 0.2, -1.45));
+		for (int count = 1; count <= 8; count++) {
+			int wheels = count;
+			press(MC.options.keyUse);
+			waitFor(() -> clientTruck().wheelCount() == wheels && MC.player.getMainHandItem().getCount() == 8 - wheels, 10);
+			sleepTicks(5);
+		}
+		sleepTicks(20);
+		check(onClient(() -> clientTruck().liftSwing.get(1) == 1), "truck must rise on eight wheels");
+		truckShot("truck-wheels.png", center, 3.5, 3.6, -5);
+
+		// Задний конец в четырёх блоках от середины: без частей игра не заметила бы клик.
+		command("item replace entity @s weapon.mainhand with carworkbench:truck_body");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x - 3.6, center.y, center.z - 3.2));
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.TRUCK_BODY.get()) && MC.player.position().distanceTo(center.add(-3.6, 0, -3.2)) < 0.1, 15);
+		look(center.add(-3.7, 0.2, -1.45));
+		check(onClient(() -> MC.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof TowTruckPart), "the tail must be clickable");
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().hasBody() && MC.player.getMainHandItem().isEmpty(), 10);
+		sleepTicks(5);
+		command("item replace entity @s weapon.mainhand with carworkbench:truck_boom");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.TRUCK_BOOM.get()), 15);
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().hasBoom() && MC.player.getMainHandItem().isEmpty(), 10);
+		sleepTicks(5);
+		command("item replace entity @s weapon.mainhand with carworkbench:truck_hood");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.TRUCK_HOOD.get()), 15);
+		check(onClient(() -> !clientTruck().hasHood()), "body must come without the hood");
+		truckShot("truck-no-hood.png", center, 6, 3.6, -4);
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x + 3, center.y, center.z - 3.2));
+		waitFor(() -> MC.player.position().distanceTo(center.add(3, 0, -3.2)) < 0.1, 15);
+		look(center.add(3, 1.2, -1.45));
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().hasHood() && MC.player.getMainHandItem().isEmpty(), 10);
+		sleepTicks(5);
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().isHoodOpen() && clientTruck().hoodSwing.get(1) == 1, 10);
+		truckShot("truck-hood-open.png", center, 6, 3.6, -4);
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x + 3, center.y, center.z - 3.2));
+		waitFor(() -> MC.player.position().distanceTo(center.add(3, 0, -3.2)) < 0.1, 15);
+		look(center.add(3, 1.2, -1.45));
+		press(MC.options.keyUse);
+		waitFor(() -> !clientTruck().isHoodOpen() && clientTruck().hoodSwing.get(1) == 0, 10);
+		truckShot("truck-front.png", center, 7, 2.6, -5);
+		truckShot("truck-side.png", center, 0, 1.0, -7.5);
+		truckShot("truck-back.png", center, -7, 2.6, -5);
+		truckShot("truck-top.png", center, -2, 6, -4);
+
+		// Удары в творческом режиме по заднему концу: стрела, капот, кузов, колёса, ходовая часть, дно.
+		command("gamemode creative");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x - 3.6, center.y, center.z - 3.2));
+		waitFor(() -> MC.player.position().distanceTo(center.add(-3.6, 0, -3.2)) < 0.1, 15);
+		look(center.add(-3.7, 0.2, -1.45));
+		press(MC.options.keyAttack);
+		waitFor(() -> clientTruck() != null && !clientTruck().hasBoom(), 10);
+		sleepTicks(10);
+		press(MC.options.keyAttack);
+		waitFor(() -> clientTruck() != null && !clientTruck().hasHood(), 10);
+		sleepTicks(10);
+		press(MC.options.keyAttack);
+		waitFor(() -> clientTruck() != null && !clientTruck().hasBody(), 10);
+		for (int left = 7; left >= 0; left--) {
+			int wheels = left;
+			sleepTicks(10);
+			press(MC.options.keyAttack);
+			waitFor(() -> clientTruck() != null && clientTruck().wheelCount() == wheels, 10);
+		}
+		sleepTicks(10);
+		press(MC.options.keyAttack);
+		waitFor(() -> clientTruck() != null && !clientTruck().hasChassis(), 10);
+		sleepTicks(10);
+		press(MC.options.keyAttack);
+		waitFor(() -> clientTruck() == null, 10);
+		onClient(() -> MC.options.hideGui = false);
+	}
+
+	private static TowTruckEntity clientTruck() {
+		return MC.level.getEntitiesOfClass(TowTruckEntity.class, MC.player.getBoundingBox().inflate(16)).stream().findFirst().orElse(null);
+	}
+
+	/** Снимок с места относительно середины машины. */
+	private static void truckShot(String name, Vec3 center, double x, double y, double z) throws Exception {
+		command("gamemode spectator");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f facing %.2f %.2f %.2f", center.x + x, center.y + y, center.z + z, center.x, center.y + 0.8, center.z));
+		sleepTicks(20);
+		screenshot(name);
+		command("gamemode survival");
 	}
 
 	/** Садится за руль кликом пустой рукой, осматривается и выходит по Shift. */
@@ -828,34 +969,45 @@ public final class ClientScenario {
 		sleepTicks(10);
 	}
 
-	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель, C – медь, P – порох, S – нить, R – красная пыль, L – кожа, N – железный самородок. */
+	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель, C – медь, P – порох, S – нить, R – красная пыль, L – кожа, N – железный самородок, K – чёрный ковёр, T – поршень, H – цепь. */
 	private static void bigPart(String screenshot, Item part, String pattern) throws Exception {
 		int iron = (int) pattern.chars().filter(symbol -> symbol == 'I').count();
 		command("clear @s");
 		command("item replace entity @s hotbar.0 with iron_ingot 64");
+		// Дну эвакуатора нужно больше стопки: остаток лежит в последней ячейке хотбара.
+		if (iron > 64) {
+			command("item replace entity @s hotbar.8 with iron_ingot " + (iron - 64));
+		}
 		command("item replace entity @s hotbar.1 with glass_pane " + Math.max(1, pattern.chars().filter(cell -> cell == 'G').count()));
 		// Остального выдаём ровно столько, сколько нужно.
-		String symbols = "IGCPSRLN";
-		List<String> extra = List.of("copper_ingot", "gunpowder", "string", "redstone", "leather", "iron_nugget");
+		String symbols = "IGCPSRLNKTH";
+		// Ячейки хотбара занимают только нужные предметы, по порядку.
+		StringBuilder slots = new StringBuilder("IG");
+		List<String> extra = List.of("copper_ingot", "gunpowder", "string", "redstone", "leather", "iron_nugget", "black_carpet", "piston", "chain");
 		for (int i = 0; i < extra.size(); i++) {
 			char symbol = symbols.charAt(i + 2);
 			long count = pattern.chars().filter(cell -> cell == symbol).count();
 			if (count > 0) {
-				command("item replace entity @s hotbar." + (i + 2) + " with " + extra.get(i) + " " + count);
+				command("item replace entity @s hotbar." + slots.length() + " with " + extra.get(i) + " " + count);
+				slots.append(symbol);
 			}
 		}
 		sleepTicks(20);
 		press(MC.options.keyUse);
 		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
-		int hotbar = CarWorkbenchMenu.INVENTORY_END;
+		int hotbar = onClient(() -> ((CarWorkbenchScreen) MC.screen).getMenu().layout().inventoryEnd());
 		for (char symbol : symbols.toCharArray()) {
 			if (pattern.indexOf(symbol) < 0) {
 				continue;
 			}
-			int from = hotbar + symbols.indexOf(symbol);
+			int from = hotbar + slots.indexOf(String.valueOf(symbol));
 			click(from, 0);
+			int placed = 0;
 			for (int cell = 0; cell < pattern.length(); cell++) {
 				if (pattern.charAt(cell) == symbol) {
+					if (placed++ == 64) {
+						click(hotbar + 8, 0);
+					}
 					click(CarWorkbenchMenu.GRID_START + cell, 1);
 				}
 			}
@@ -868,7 +1020,7 @@ public final class ClientScenario {
 		shiftClick(CarWorkbenchMenu.RESULT_SLOT);
 		sleepTicks(10);
 		closeScreen();
-		check(onServer(s -> player(s).getInventory().countItem(part)) == 1 && has(64 - iron, 0), part + " must cost " + iron + " iron");
+		check(onServer(s -> player(s).getInventory().countItem(part)) == 1 && has(Math.max(0, 64 - iron), 0), part + " must cost " + iron + " iron");
 		command("clear @s");
 		command("item replace entity @s hotbar.0 with iron_ingot 64");
 		command("item replace entity @s hotbar.1 with redstone 5");
@@ -958,9 +1110,9 @@ public final class ClientScenario {
 		});
 		Thread.sleep(1000);
 		waitFor(() -> MC.getOverlay() == null, 60);
-		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.REAR_WINDOW, ModItems.FRONT_SIDE_WINDOW, ModItems.REAR_SIDE_WINDOW, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM, ModItems.FUEL_BUCKET)
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.REAR_WINDOW, ModItems.FRONT_SIDE_WINDOW, ModItems.REAR_SIDE_WINDOW, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM, ModItems.FUEL_BUCKET, ModItems.TRUCK_SIDE, ModItems.TRUCK_BODY, ModItems.TRUCK_BOTTOM, ModItems.TRUCK_CHASSIS, ModItems.TRUCK_WHEEL, ModItems.TRUCK_BOOM, ModItems.TRUCK_HOOD)
 				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
-		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Заднее стекло, Переднее боковое стекло, Заднее боковое стекло, Оси с валом, Железный брус, Дно машины, Ведро топлива"), "russian part names, got " + parts);
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Заднее стекло, Переднее боковое стекло, Заднее боковое стекло, Оси с валом, Железный брус, Дно машины, Ведро топлива, Бок эвакуатора, Кузов эвакуатора, Дно эвакуатора, Ходовая часть эвакуатора, Колесо эвакуатора, Стрела эвакуатора, Капот эвакуатора"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
 		check(onClient(() -> ModItems.LARGE_CAR_WORKBENCH.get().getDescription().getString()).equals("Большой автомобильный верстак"), "russian large workbench name");

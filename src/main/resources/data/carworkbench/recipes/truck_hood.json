@@ -1,0 +1,19 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "IIII",
+    "CCCC",
+    "C   "
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    },
+    "C": {
+      "tag": "forge:ingots/copper"
+    }
+  },
+  "result": {
+    "item": "carworkbench:truck_hood"
+  }
+}

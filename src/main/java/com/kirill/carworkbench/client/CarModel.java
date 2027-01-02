@@ -54,7 +54,8 @@ final class CarModel {
 
 	private final List<Quad> quads = new ArrayList<>();
 
-	private CarModel() {
+	/** Ниже – общие заготовки: из них собран и эвакуатор, см. TowTruckModel. */
+	CarModel() {
 	}
 
 	void render(PoseStack.Pose pose, VertexConsumer buffer, int light) {
@@ -197,7 +198,7 @@ final class CarModel {
 	}
 
 	/** Цилиндр поперёк машины. Граней 16, одна пара смотрит ровно вниз. */
-	private void cylinder(int tile, float x0, float x1, float y, float z, float radius) {
+	void cylinder(int tile, float x0, float x1, float y, float z, float radius) {
 		int sides = 16;
 		// Радиус до граней, а не до углов: иначе низ колеса висел бы над землёй.
 		double corner = radius / Math.cos(Math.PI / sides);
@@ -298,18 +299,18 @@ final class CarModel {
 	}
 
 	/** Два одинаковых бруска: слева и справа. */
-	private void sides(int tile, float x0, float x1, float y0, float y1, float z0, float z1) {
+	void sides(int tile, float x0, float x1, float y0, float y1, float z0, float z1) {
 		box(tile, x0, x1, y0, y1, z0, z1);
 		box(tile, -x1, -x0, y0, y1, z0, z1);
 	}
 
-	private void box(int tile, float x0, float x1, float y0, float y1, float z0, float z1) {
+	void box(int tile, float x0, float x1, float y0, float y1, float z0, float z1) {
 		float[] rect = {x0, x1, Math.min(z0, z1), Math.max(z0, z1)};
 		frustum(tile, y0, y1, rect, rect);
 	}
 
 	/** Тело с разными прямоугольниками снизу и сверху: {x0, x1, z0, z1}. */
-	private void frustum(int tile, float y0, float y1, float[] bottom, float[] top) {
+	void frustum(int tile, float y0, float y1, float[] bottom, float[] top) {
 		Vector3f[] c = new Vector3f[8];
 		for (int i = 0; i < 4; i++) {
 			int x = i == 1 || i == 2 ? 1 : 0;
@@ -321,7 +322,7 @@ final class CarModel {
 	}
 
 	/** Тело из восьми углов: четыре по кругу с одной стороны и напротив них четыре с другой. */
-	private void solid(int tile, Vector3f[] c) {
+	void solid(int tile, Vector3f[] c) {
 		Vector3f center = new Vector3f();
 		for (Vector3f corner : c) {
 			center.add(corner.x / 8, corner.y / 8, corner.z / 8);
@@ -335,12 +336,12 @@ final class CarModel {
 	}
 
 	/** Плоская картинка спереди (z больше нуля) или сзади. */
-	private void decal(int tile, float halfWidth, float y0, float y1, float z) {
+	void decal(int tile, float halfWidth, float y0, float y1, float z) {
 		float left = z > 0 ? -halfWidth : halfWidth;
 		quad(tile, new Vector3f(0, (y0 + y1) / 2, 0), new Vector3f(left, y0, z), new Vector3f(-left, y0, z), new Vector3f(-left, y1, z), new Vector3f(left, y1, z));
 	}
 
-	private void quad(int tile, Vector3f center, Vector3f... corners) {
+	void quad(int tile, Vector3f center, Vector3f... corners) {
 		Vector3f normal = new Vector3f(corners[1]).sub(corners[0]).cross(new Vector3f(corners[2]).sub(corners[0])).normalize();
 		// Нормаль наружу: от неё зависит освещение грани.
 		if (new Vector3f(corners[0]).add(corners[2]).mul(0.5F).sub(center).dot(normal) < 0) {

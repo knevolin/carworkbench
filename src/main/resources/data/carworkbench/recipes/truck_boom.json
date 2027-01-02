@@ -1,0 +1,24 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "    IIII ",
+    "   IPIIPI",
+    "  II    H",
+    " IPI    H",
+    "IIIII    "
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    },
+    "P": {
+      "item": "minecraft:piston"
+    },
+    "H": {
+      "item": "minecraft:chain"
+    }
+  },
+  "result": {
+    "item": "carworkbench:truck_boom"
+  }
+}

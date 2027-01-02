@@ -1,0 +1,19 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "I  IIIII  II  I",
+    "IIIIIIIIIIIIIII",
+    "IIIIIIIIIIIIIII",
+    "IIIIIIIIIIIIIII",
+    "IIIIIIIIIIIIIII",
+    "I  IIIII  II  I"
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:truck_bottom"
+  }
+}

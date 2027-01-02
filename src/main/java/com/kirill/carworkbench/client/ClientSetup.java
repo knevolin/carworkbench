@@ -28,5 +28,6 @@ public final class ClientSetup {
 	@SubscribeEvent
 	public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
 		event.registerEntityRenderer(ModEntities.CAR.get(), CarRenderer::new);
+		event.registerEntityRenderer(ModEntities.TOW_TRUCK.get(), TowTruckRenderer::new);
 	}
 }

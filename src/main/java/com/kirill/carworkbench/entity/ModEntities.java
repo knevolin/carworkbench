@@ -22,6 +22,14 @@ public final class ModEntities {
 					.fireImmune()
 					.build("car"));
 
+	public static final RegistryObject<EntityType<TowTruckEntity>> TOW_TRUCK = ENTITIES.register("tow_truck",
+			() -> EntityType.Builder.<TowTruckEntity>of(TowTruckEntity::new, MobCategory.MISC)
+					.sized(TowTruckEntity.WIDTH, TowTruckEntity.BODY_HEIGHT)
+					.clientTrackingRange(10)
+					.updateInterval(1)
+					.fireImmune()
+					.build("tow_truck"));
+
 	private ModEntities() {
 	}
 

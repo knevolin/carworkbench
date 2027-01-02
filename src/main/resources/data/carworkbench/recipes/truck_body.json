@@ -1,0 +1,19 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "BBB",
+    "S S",
+    "BBB"
+  ],
+  "key": {
+    "B": {
+      "item": "carworkbench:iron_beam"
+    },
+    "S": {
+      "item": "carworkbench:truck_side"
+    }
+  },
+  "result": {
+    "item": "carworkbench:truck_body"
+  }
+}

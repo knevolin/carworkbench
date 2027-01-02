@@ -16,6 +16,8 @@ import com.kirill.carworkbench.CarWorkbenchMod;
 import com.kirill.carworkbench.block.ModBlocks;
 import com.kirill.carworkbench.entity.CarEntity;
 import com.kirill.carworkbench.entity.ModEntities;
+import com.kirill.carworkbench.entity.TowTruckEntity;
+import com.kirill.carworkbench.entity.TowTruckPart;
 import com.kirill.carworkbench.item.ModItems;
 import com.kirill.carworkbench.menu.CarWorkbenchMenu;
 import com.kirill.carworkbench.menu.WorkbenchLayout;
@@ -198,7 +200,7 @@ public final class CarWorkbenchGameTest {
 				helper.assertTrue(gridCount(menu) == 0 && player.getInventory().countItem(part) == 1, where + " must spend everything");
 			}
 		}
-		helper.assertTrue(recipes >= 17, "all recipes must be checked, got " + recipes);
+		helper.assertTrue(recipes >= 24, "all recipes must be checked, got " + recipes);
 
 		// Рецепт на всю сетку: 160 ячеек.
 		player.getInventory().clearContent();
@@ -231,6 +233,375 @@ public final class CarWorkbenchGameTest {
 		helper.setBlock(WORKBENCH, ModBlocks.CAR_WORKBENCH.get());
 		helper.assertFalse(menu.stillValid(player), "window must close when the block is replaced");
 		finish(helper, player);
+	}
+
+	/** Бок, дно, ходовая часть и стрела эвакуатора со снимков экрана пользователя, во всех положениях большой сетки. */
+	@GameTest(template = "empty")
+	public static void truckPartsFitOnlyLargeWorkbench(GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		CarWorkbenchMenu menu = open(helper, player, ModBlocks.LARGE_CAR_WORKBENCH.get());
+		largePart(helper, player, menu, "truck_side", ModItems.TRUCK_SIDE.get(), 14, 28, "   CCC        " + "   C C        " + "IIIC CIIIIIIII" + "IIIC CII IIIII" + "I IIIIII I I I");
+		String cut = "I  IIIII  II  I";
+		largePart(helper, player, menu, "truck_bottom", ModItems.TRUCK_BOTTOM.get(), 15, 18, cut + "I".repeat(60) + cut);
+		String axles = "I       I  I  I";
+		largePart(helper, player, menu, "truck_chassis", ModItems.TRUCK_CHASSIS.get(), 15, 12, axles.repeat(3) + "I".repeat(15) + axles.repeat(3));
+		largePart(helper, player, menu, "truck_boom", ModItems.TRUCK_BOOM.get(), 9, 48, "    IIII " + "   IPIIPI" + "  II    H" + " IPI    H" + "IIIII    ");
+		finish(helper, player);
+	}
+
+	/** Раскладка собирается в каждом положении, а лишний или недостающий предмет её отменяет. */
+	private static void largePart(GameTestHelper helper, ServerPlayer player, CarWorkbenchMenu menu, String id, Item part, int width, int expected, String pattern) {
+		CarCraftingRecipe recipe = (CarCraftingRecipe) helper.getLevel().getRecipeManager().byKey(new ResourceLocation(CarWorkbenchMod.MOD_ID, id)).orElseThrow();
+		int height = pattern.length() / width;
+		helper.assertTrue(recipe.getWidth() == width && recipe.getHeight() == height && !recipe.canCraftInDimensions(12, 4), id + " must be " + width + "x" + height);
+		int positions = 0;
+		for (int left = 0; left <= 20 - width; left++) {
+			for (int top = 0; top <= 8 - height; top++) {
+				for (int i = 0; i < pattern.length(); i++) {
+					if (pattern.charAt(i) != ' ') {
+						menu.getSlot(CarWorkbenchMenu.GRID_START + left + i % width + (top + i / width) * 20).set(new ItemStack(switch (pattern.charAt(i)) {
+							case 'I' -> Items.IRON_INGOT;
+							case 'C' -> Items.COPPER_INGOT;
+							case 'P' -> Items.PISTON;
+							case 'H' -> Items.CHAIN;
+							default -> throw new IllegalArgumentException(pattern);
+						}));
+					}
+				}
+				helper.assertTrue(result(menu).is(part) && result(menu).getCount() == 1, id + " must work at " + left + "," + top);
+				for (int slot = CarWorkbenchMenu.GRID_START; slot < menu.layout().gridEnd(); slot++) {
+					ItemStack old = menu.getSlot(slot).getItem().copy();
+					menu.getSlot(slot).set(old.isEmpty() ? new ItemStack(Items.IRON_INGOT) : ItemStack.EMPTY);
+					helper.assertTrue(result(menu).isEmpty(), id + ": changed slot " + slot + " must cancel the result");
+					menu.getSlot(slot).set(old);
+				}
+				player.getInventory().clearContent();
+				menu.clicked(CarWorkbenchMenu.RESULT_SLOT, 0, ClickType.QUICK_MOVE, player);
+				helper.assertTrue(gridCount(menu) == 0 && player.getInventory().countItem(part) == 1, id + " must spend everything");
+				positions++;
+			}
+		}
+		helper.assertTrue(positions == expected, id + " must fit in " + expected + " positions, got " + positions);
+	}
+
+	/** Дно эвакуатора занимает 3x8 блоков, твёрдое до самых концов и падает без опоры. */
+	@GameTest(template = "empty")
+	public static void truckBottomIsPlacedOnGround(GameTestHelper helper) {
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get(), 3));
+		for (BlockPos corner : new BlockPos[] {new BlockPos(0, 2, 3), new BlockPos(7, 2, 5)}) {
+			helper.setBlock(corner, Blocks.STONE);
+			placeCar(helper, player);
+			helper.assertTrue(trucks(helper).isEmpty() && player.getMainHandItem().getCount() == 3, "block at the corner must stop the bottom");
+			helper.setBlock(corner, Blocks.AIR);
+		}
+		placeCar(helper, player);
+		helper.assertTrue(trucks(helper).size() == 1 && player.getMainHandItem().getCount() == 2, "must be placed and spend one item, trucks " + trucks(helper) + ", items " + player.getMainHandItem() + ", nearby " + helper.getLevel().getEntities(player, new AABB(helper.absoluteVec(new Vec3(-4, 0, -4)), helper.absoluteVec(new Vec3(12, 8, 12)))));
+		placeCar(helper, player);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_BOTTOM.get()));
+		placeCar(helper, player);
+		helper.assertTrue(trucks(helper).size() == 1 && cars(helper).isEmpty(), "nothing must be placed inside the truck");
+
+		TowTruckEntity truck = trucks(helper).get(0);
+		helper.assertTrue(truck.position().equals(helper.absoluteVec(new Vec3(4, 2, 4.5))) && !truck.hasBody(), "wrong place " + truck.position());
+		AABB box = truck.getBoundingBox();
+		helper.assertTrue(Math.abs(box.getXsize() - 8) < 1.0E-6 && Math.abs(box.getZsize() - 3) < 1.0E-6 && Math.abs(box.getYsize() - TowTruckEntity.BOTTOM_HEIGHT) < 1.0E-4, "bottom must take 8x3 blocks, got " + box);
+		solidEverywhere(helper, player, truck);
+		for (int tick = 0; tick < 20; tick++) {
+			truck.tick();
+		}
+		helper.assertTrue(truck.position().equals(helper.absoluteVec(new Vec3(4, 2, 4.5))) && truck.onGround(), "truck must stay in place, got " + truck.position());
+		for (int x = 0; x < 8; x++) {
+			for (int z = 0; z < 8; z++) {
+				helper.setBlock(new BlockPos(x, 1, z), Blocks.AIR);
+				helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+			}
+		}
+		for (int tick = 0; tick < 40; tick++) {
+			truck.tick();
+		}
+		helper.assertTrue(Math.abs(truck.getY() - helper.absoluteVec(new Vec3(0, 1, 0)).y) < 1.0E-4 && truck.onGround(), "truck must fall one block, got " + truck.position());
+		solidEverywhere(helper, player, truck);
+		truck.discard();
+		helper.assertTrue(helper.getLevel().noCollision(player, truck.getBoundingBox().deflate(0.05)), "removed truck must leave nothing behind");
+		finish(helper, player);
+	}
+
+	/** В каждом из 24 блоков под машиной есть её часть: твёрдая, видимая для клика и известная серверу по номеру. */
+	private static void solidEverywhere(GameTestHelper helper, ServerPlayer player, TowTruckEntity truck) {
+		for (double x = -3.5; x < 4; x++) {
+			for (double z = -1; z < 2; z++) {
+				AABB spot = AABB.ofSize(truck.position().add(x, 0.15, z), 0.1, 0.1, 0.1);
+				helper.assertTrue(!helper.getLevel().noCollision(player, spot), "truck must be solid at " + x + "," + z);
+				List<Entity> found = helper.getLevel().getEntities(player, spot, Entity::isPickable);
+				helper.assertTrue(!found.isEmpty() && found.stream().allMatch(part -> part instanceof TowTruckPart && helper.getLevel().getEntityOrPart(part.getId()) == part), "part must be clickable at " + x + "," + z + ", got " + found);
+			}
+		}
+	}
+
+	/** Кузов эвакуатора ставится кликом по любой части, сохраняется и снимается раньше дна. */
+	@GameTest(template = "empty")
+	public static void truckBodyGoesOnBottom(GameTestHelper helper) {
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+		placeCar(helper, player);
+		TowTruckEntity truck = trucks(helper).get(0);
+		for (Item wrong : List.of(Items.AIR, ModItems.CAR_BODY.get(), ModItems.TRUCK_SIDE.get())) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(wrong));
+			helper.assertTrue(!truck.getParts()[0].interact(player, InteractionHand.MAIN_HAND).consumesAction() && !truck.hasBody(), wrong + " must do nothing");
+		}
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.TRUCK_BODY.get(), 2));
+		// Машина стоит передом на восток: кабина над x от 4.4 до 6.2.
+		helper.setBlock(new BlockPos(5, 4, 4), Blocks.STONE);
+		truck.getParts()[0].interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(!truck.hasBody() && player.getMainHandItem().getCount() == 2, "low ceiling must stop the cab");
+		helper.setBlock(new BlockPos(5, 4, 4), Blocks.AIR);
+		helper.setBlock(new BlockPos(1, 4, 4), Blocks.STONE);
+		truck.getParts()[0].interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(truck.hasBody() && player.getMainHandItem().getCount() == 1, "body must be mounted under a block above the low platform");
+		truck.getParts()[3].interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(player.getMainHandItem().getCount() == 1, "second body must not be spent");
+		solidEverywhere(helper, player, truck);
+		helper.setBlock(new BlockPos(1, 4, 4), Blocks.AIR);
+		helper.assertTrue(helper.getLevel().noCollision(player, AABB.ofSize(truck.position().add(-3, 2.2, 0), 1, 1, 1)) && !helper.getLevel().noCollision(player, AABB.ofSize(truck.position().add(1.3, 2.2, 0), 1, 1, 1)), "cab must be tall and platform low");
+
+		CompoundTag saved = new CompoundTag();
+		helper.assertTrue(truck.save(saved), "truck must be saved");
+		TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(loaded.hasBody() && loaded.getBoundingBox().equals(truck.getBoundingBox()) && loaded.getParts()[0].getBoundingBox().equals(truck.getParts()[0].getBoundingBox()), "truck must be the same after loading");
+
+		player.getInventory().clearContent();
+		truck.getParts()[1].hurt(player.damageSources().playerAttack(player), 3);
+		helper.assertTrue(truck.hasBody() && dropsOf(helper).isEmpty(), "weak hit must not break anything");
+		truck.getParts()[1].hurt(player.damageSources().playerAttack(player), 3);
+		helper.assertTrue(!truck.hasBody() && !truck.isRemoved() && dropsOf(helper).equals(List.of(ModItems.TRUCK_BODY.get())), "body must come off first, got " + dropsOf(helper));
+		truck.getParts()[2].hurt(player.damageSources().playerAttack(player), 4);
+		helper.assertTrue(truck.isRemoved() && dropsOf(helper).size() == 2 && dropsOf(helper).contains(ModItems.TRUCK_BOTTOM.get()), "bottom must drop too, got " + dropsOf(helper));
+		entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+
+		player.setGameMode(GameType.CREATIVE);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+		placeCar(helper, player);
+		truck = trucks(helper).get(0);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.TRUCK_BODY.get()));
+		truck.getParts()[3].interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(truck.hasBody() && player.getMainHandItem().getCount() == 1, "creative must keep the body item");
+		truck.getParts()[3].hurt(player.damageSources().playerAttack(player), 1);
+		truck.getParts()[3].hurt(player.damageSources().playerAttack(player), 1);
+		helper.assertTrue(truck.isRemoved() && dropsOf(helper).isEmpty(), "two creative hits must remove everything without drops");
+		finish(helper, player);
+	}
+
+	/** Ходовая часть ставится до кузова или под него, сохраняется и снимается между кузовом и дном. */
+	@GameTest(template = "empty")
+	public static void truckChassisGoesOnBottom(GameTestHelper helper) {
+		for (boolean bodyFirst : new boolean[] {false, true}) {
+			ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+			placeCar(helper, player);
+			TowTruckEntity truck = trucks(helper).get(0);
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.CAR_AXLES.get()));
+			helper.assertTrue(!truck.getParts()[1].interact(player, InteractionHand.MAIN_HAND).consumesAction() && !truck.hasChassis(), "car axles must not fit");
+			Item body = ModItems.TRUCK_BODY.get();
+			Item chassis = ModItems.TRUCK_CHASSIS.get();
+			for (Item part : bodyFirst ? List.of(body, chassis) : List.of(chassis, body)) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part, 2));
+				truck.getParts()[1].interact(player, InteractionHand.MAIN_HAND);
+				truck.getParts()[2].interact(player, InteractionHand.MAIN_HAND);
+				helper.assertTrue(player.getMainHandItem().getCount() == 1, part + " must be mounted exactly once");
+			}
+			helper.assertTrue(truck.hasBody() && truck.hasChassis(), "both parts must be mounted");
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(truck.save(saved), "truck must be saved");
+			TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.hasBody() && loaded.hasChassis(), "parts must survive saving");
+
+			player.getInventory().clearContent();
+			List<Item> order = List.of(body, chassis, ModItems.TRUCK_BOTTOM.get());
+			for (int i = 0; i < order.size(); i++) {
+				truck.getParts()[i].hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(order.get(i))), "hit " + i + " must drop " + order.get(i) + ", got " + dropsOf(helper));
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(truck.isRemoved(), "truck must be gone");
+			if (bodyFirst) {
+				finish(helper, player);
+			} else {
+				player.server.getPlayerList().remove(player);
+			}
+		}
+	}
+
+	/** Колёса встают на ближайшие ступицы, на восьмом машина поднимается, удары снимают их по одному после кузова. */
+	@GameTest(template = "empty")
+	public static void truckWheelsGoOnChassis(GameTestHelper helper) {
+		Item wheel = ModItems.TRUCK_WHEEL.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+		placeCar(helper, player);
+		TowTruckEntity truck = trucks(helper).get(0);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(wheel, 10));
+		clickHub(truck, player, 0);
+		helper.assertTrue(truck.wheelCount() == 0 && player.getMainHandItem().getCount() == 10, "wheel needs the chassis");
+		for (Item part : List.of(ModItems.TRUCK_CHASSIS.get(), ModItems.TRUCK_BODY.get())) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+			truck.getParts()[1].interact(player, InteractionHand.MAIN_HAND);
+		}
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.WHEEL.get()));
+		clickHub(truck, player, 0);
+		helper.assertTrue(truck.wheelCount() == 0 && player.getMainHandItem().getCount() == 1, "car wheel must not fit");
+
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(wheel, 10));
+		int[] order = {5, 0, 7, 2, 1, 6, 3, 4};
+		for (int i = 0; i < 7; i++) {
+			clickHub(truck, player, order[i]);
+			helper.assertTrue(truck.hasWheel(order[i]) && truck.wheelCount() == i + 1, "wheel must go on the nearest hub " + order[i]);
+		}
+		AABB lying = truck.getBoundingBox();
+		// Кабина поднимется выше трёх блоков: камень над ней мешает.
+		helper.setBlock(new BlockPos(5, 5, 4), Blocks.STONE);
+		clickHub(truck, player, 0);
+		helper.assertTrue(truck.wheelCount() == 7 && player.getMainHandItem().getCount() == 3, "low ceiling must stop the last wheel");
+		helper.setBlock(new BlockPos(5, 5, 4), Blocks.AIR);
+		// Клик по занятой ступице ставит колесо на оставшуюся свободную.
+		clickHub(truck, player, 0);
+		helper.assertTrue(truck.hasWheel(4) && truck.wheelCount() == 8 && player.getMainHandItem().getCount() == 2, "last wheel must take the free hub");
+		helper.assertTrue(Math.abs(truck.getBoundingBox().getYsize() - lying.getYsize() - TowTruckEntity.WHEELS_LIFT) < 1.0E-4, "truck must rise on eight wheels");
+		solidEverywhere(helper, player, truck);
+		clickHub(truck, player, 0);
+		helper.assertTrue(player.getMainHandItem().getCount() == 2, "ninth wheel must not be spent");
+
+		CompoundTag saved = new CompoundTag();
+		helper.assertTrue(truck.save(saved), "truck must be saved");
+		TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(loaded.wheelCount() == 8 && loaded.getBoundingBox().equals(truck.getBoundingBox()), "wheels must survive saving");
+
+		player.getInventory().clearContent();
+		for (int hit = 0; hit < 11; hit++) {
+			Item expected = hit == 0 ? ModItems.TRUCK_BODY.get() : hit <= 8 ? wheel : hit == 9 ? ModItems.TRUCK_CHASSIS.get() : ModItems.TRUCK_BOTTOM.get();
+			truck.getParts()[hit % 4].hurt(player.damageSources().playerAttack(player), 4);
+			helper.assertTrue(dropsOf(helper).equals(List.of(expected)), "hit " + hit + " must drop " + expected + ", got " + dropsOf(helper));
+			entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+		}
+		helper.assertTrue(truck.isRemoved(), "truck must be gone");
+		finish(helper, player);
+	}
+
+	/** Стрела ставится на платформу кузова, в неё можно попасть прицелом, но не упереться, и снимается она первой. */
+	@GameTest(template = "empty")
+	public static void truckBoomGoesOnBody(GameTestHelper helper) {
+		Item boom = ModItems.TRUCK_BOOM.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+		placeCar(helper, player);
+		TowTruckEntity truck = trucks(helper).get(0);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(boom, 2));
+		truck.getParts()[1].interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(!truck.hasBoom() && player.getMainHandItem().getCount() == 2, "boom needs the body");
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.TRUCK_BODY.get()));
+		truck.getParts()[1].interact(player, InteractionHand.MAIN_HAND);
+		AABB inside = AABB.ofSize(truck.position().add(-2, 2.5, 0), 0.2, 0.2, 0.2);
+		helper.assertTrue(helper.getLevel().getEntities(player, inside, Entity::isPickable).isEmpty(), "nothing to click before the boom is mounted");
+
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(boom, 2));
+		helper.setBlock(new BlockPos(1, 5, 4), Blocks.STONE);
+		truck.getParts()[1].interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(!truck.hasBoom() && player.getMainHandItem().getCount() == 2, "low ceiling must stop the boom");
+		helper.setBlock(new BlockPos(1, 5, 4), Blocks.AIR);
+		truck.getParts()[1].interact(player, InteractionHand.MAIN_HAND);
+		truck.getParts()[1].interact(player, InteractionHand.MAIN_HAND);
+		helper.assertTrue(truck.hasBoom() && player.getMainHandItem().getCount() == 1, "boom must be mounted exactly once");
+		helper.assertTrue(helper.getLevel().getEntities(player, inside, Entity::isPickable).equals(List.of(truck.getParts()[4])), "boom must be clickable");
+		helper.assertTrue(helper.getLevel().noCollision(player, inside), "boom must not be solid");
+		solidEverywhere(helper, player, truck);
+
+		CompoundTag saved = new CompoundTag();
+		helper.assertTrue(truck.save(saved), "truck must be saved");
+		TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(loaded.hasBoom() && loaded.hasBody(), "boom must survive saving");
+
+		player.getInventory().clearContent();
+		for (Item expected : List.of(boom, ModItems.TRUCK_BODY.get(), ModItems.TRUCK_BOTTOM.get())) {
+			truck.getParts()[truck.hasBoom() ? 4 : 0].hurt(player.damageSources().playerAttack(player), 4);
+			helper.assertTrue(dropsOf(helper).equals(List.of(expected)), "must drop " + expected + ", got " + dropsOf(helper));
+			entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+		}
+		helper.assertTrue(truck.isRemoved(), "truck must be gone");
+		finish(helper, player);
+	}
+
+	/** Кузов стоит без капота. Капот ставится отдельно, открывается кликом по носу, а не по кабине, сохраняется и снимается раньше кузова. */
+	@GameTest(template = "empty")
+	public static void truckHoodOpensByClick(GameTestHelper helper) {
+		Item hood = ModItems.TRUCK_HOOD.get();
+		ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+		placeCar(helper, player);
+		TowTruckEntity truck = trucks(helper).get(0);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(hood, 2));
+		clickTruck(truck, player, new Vec3(0, 0.3, 3));
+		helper.assertTrue(!truck.hasHood(), "hood needs the body");
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.TRUCK_BODY.get()));
+		clickTruck(truck, player, new Vec3(0, 0.3, 3));
+		helper.assertTrue(truck.hasBody() && !truck.hasHood(), "body must come without the hood");
+		clickTruck(truck, player, new Vec3(0, 1.7, 3));
+		helper.assertTrue(!truck.isHoodOpen(), "missing hood must not open");
+		for (Item wrong : List.of(ModItems.CAR_HOOD.get(), hood)) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(wrong, 2));
+			clickTruck(truck, player, new Vec3(0, 1.7, 3));
+			helper.assertTrue(truck.hasHood() == (wrong == hood) && player.getMainHandItem().getCount() == (wrong == hood ? 1 : 2) && !truck.isHoodOpen(), wrong + " is mounted wrongly");
+		}
+
+		// Деталь, которой ещё нет, ставится и кликом по капоту, не открывая его.
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.TRUCK_CHASSIS.get()));
+		clickTruck(truck, player, new Vec3(0, 1.7, 3));
+		helper.assertTrue(truck.hasChassis() && !truck.isHoodOpen(), "mounting must not open the hood");
+		player.getInventory().clearContent();
+		for (Vec3 cab : List.of(new Vec3(0, 2.5, 2.2), new Vec3(1.5, 1.5, 1), new Vec3(0, 1.4, -2))) {
+			clickTruck(truck, player, cab);
+			helper.assertTrue(!truck.isHoodOpen(), "click at " + cab + " must not open the hood");
+		}
+		clickTruck(truck, player, new Vec3(1.5, 1, 3));
+		helper.assertTrue(truck.isHoodOpen(), "click must open the hood");
+
+		CompoundTag saved = new CompoundTag();
+		helper.assertTrue(truck.save(saved), "truck must be saved");
+		TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+		loaded.load(saved);
+		helper.assertTrue(loaded.hasHood() && loaded.isHoodOpen(), "open hood must survive saving");
+		clickTruck(truck, player, new Vec3(0, 1, 3.99));
+		helper.assertTrue(!truck.isHoodOpen() && truck.hasHood(), "second click must close the hood");
+
+		for (Item expected : List.of(hood, ModItems.TRUCK_BODY.get(), ModItems.TRUCK_CHASSIS.get(), ModItems.TRUCK_BOTTOM.get())) {
+			truck.getParts()[3].hurt(player.damageSources().playerAttack(player), 4);
+			helper.assertTrue(dropsOf(helper).equals(List.of(expected)), "must drop " + expected + ", got " + dropsOf(helper));
+			entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+		}
+		finish(helper, player);
+	}
+
+	/** Клик в точку машины: вбок, вверх и вдоль от её середины, перед в сторону плюса. Порядок вызовов тот же, что в игре. */
+	private static void clickTruck(TowTruckEntity truck, ServerPlayer player, Vec3 point) {
+		var part = truck.getParts()[point.z >= 2.21 ? 3 : point.z >= 0.4 ? 2 : 0];
+		Vec3 hit = truck.position().add(point.yRot(-truck.getYRot() * Mth.DEG_TO_RAD)).subtract(part.position());
+		if (!part.interactAt(player, hit, InteractionHand.MAIN_HAND).consumesAction()) {
+			part.interact(player, InteractionHand.MAIN_HAND);
+		}
+	}
+
+	/** Клик по машине рядом со ступицей, через часть, которая там находится. */
+	private static void clickHub(TowTruckEntity truck, ServerPlayer player, int wheel) {
+		Vec3 hub = truck.position().add(new Vec3(TowTruckEntity.wheelX(wheel), 0.2, TowTruckEntity.wheelZ(wheel)).yRot(-truck.getYRot() * Mth.DEG_TO_RAD));
+		for (var part : truck.getParts()) {
+			if (part.getBoundingBox().contains(hub)) {
+				part.interactAt(player, hub.subtract(part.position()), InteractionHand.MAIN_HAND);
+				return;
+			}
+		}
+		throw new IllegalStateException("no part at hub " + wheel);
+	}
+
+	private static List<TowTruckEntity> trucks(GameTestHelper helper) {
+		// Поиск по типу вернул бы и части машины: тип у них тот же.
+		return helper.getLevel().getEntitiesOfClass(TowTruckEntity.class, new AABB(helper.absoluteVec(Vec3.ZERO), helper.absoluteVec(new Vec3(8, 8, 8))));
 	}
 
 	@GameTest(template = "empty")
@@ -560,6 +931,12 @@ public final class CarWorkbenchGameTest {
 			helper.assertTrue(Integer.valueOf(18).equals(positions.remove(window)), window + " must fit in 18 positions");
 		}
 		// У кузова два рецепта: большой из слитков (1 положение) и 3x3 из двух боков и шести брусьев (20 положений).
+		// Кузов эвакуатора 3x3, 20 положений. Его бок шире 12 ячеек, здесь не помещается, а дно тем более, см. truckPartsFitOnlyLargeWorkbench.
+		helper.assertTrue(Integer.valueOf(20).equals(positions.remove(ModItems.TRUCK_BODY.get())), "truck body must fit in 20 positions");
+		// Капот эвакуатора 4x3: 18 положений.
+		helper.assertTrue(Integer.valueOf(18).equals(positions.remove(ModItems.TRUCK_HOOD.get())), "truck hood must fit in 18 positions");
+		// Колесо эвакуатора 4x4: девять положений.
+		helper.assertTrue(Integer.valueOf(9).equals(positions.remove(ModItems.TRUCK_WHEEL.get())), "truck wheel must fit in 9 positions");
 		// У сиденья тоже два: 3x3 с шерстью (20 положений) и 2x4 из кожи и самородков (11 положений).
 		helper.assertTrue(positions.equals(Map.of(ModItems.WHEEL.get(), 20, ModItems.STEERING_WHEEL.get(), 20, ModItems.SEAT.get(), 31,
 				ModItems.ENGINE.get(), 7, ModItems.CAR_BODY.get(), 21, ModItems.CAR_SIDE.get(), 3, ModItems.IRON_BEAM.get(), 40, ModItems.CAR_BOTTOM.get(), 3,
@@ -1622,8 +1999,21 @@ public final class CarWorkbenchGameTest {
 	}
 
 	/** Стена останавливает, на блок машина заезжает, с края падает, моба отталкивает. Случайная езда между столбами никогда не заводит в блок. */
-	@GameTest(template = "empty")
+	@GameTest(template = "empty", timeoutTicks = 1200)
 	public static void carMeetsObstacles(GameTestHelper helper) {
+		// Площадка далеко: пока участок мира не загружен полностью, игра не находит в нём мобов.
+		BlockPos middle = arenaFloor(helper).offset(0, 0, 150);
+		for (int x = -32; x <= 32; x += 16) {
+			for (int z = -32; z <= 32; z += 16) {
+				helper.getLevel().setChunkForced(middle.getX() + x >> 4, middle.getZ() + z >> 4, true);
+			}
+		}
+		helper.startSequence()
+				.thenWaitUntil(() -> helper.assertTrue(helper.getLevel().isPositionEntityTicking(middle.offset(0, 0, -16)) && helper.getLevel().isPositionEntityTicking(middle), "arena is not loaded"))
+				.thenExecute(() -> meetObstacles(helper));
+	}
+
+	private static void meetObstacles(GameTestHelper helper) {
 		ServerPlayer player = player(helper);
 		BlockPos middle = arenaFloor(helper).offset(0, 0, 150);
 		arena(helper, middle, Blocks.STONE);
@@ -1666,7 +2056,7 @@ public final class CarWorkbenchGameTest {
 			pushed |= pig.getDeltaMovement().z < -0.3;
 			pig.tick();
 		}
-		helper.assertTrue(pushed && pig.getHealth() == health && pig.isAlive(), "pig must be pushed and not hurt");
+		helper.assertTrue(pushed && pig.getHealth() == health && pig.isAlive(), "pig must be pushed and not hurt: pushed " + pushed + ", health " + pig.getHealth() + "/" + health + ", pig " + pig.position().subtract(Vec3.atLowerCornerOf(middle)) + ", car " + ram.position().subtract(Vec3.atLowerCornerOf(middle)) + ", found " + level.getEntities(ram, pig.getBoundingBox().inflate(1)));
 		pig.discard();
 		leave(player);
 

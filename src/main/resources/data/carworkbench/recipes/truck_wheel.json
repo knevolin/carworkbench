@@ -1,0 +1,20 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    " CC ",
+    "CIIC",
+    "CIIC",
+    " CC "
+  ],
+  "key": {
+    "C": {
+      "item": "minecraft:black_carpet"
+    },
+    "I": {
+      "tag": "forge:ingots/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:truck_wheel"
+  }
+}

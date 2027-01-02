@@ -171,6 +171,155 @@ def crown_victoria(d):
         d.line((x + 6, 19, x + 6, 21), fill=edge)
 
 
+def tow_truck(d):
+    """Эвакуатор по образцу LEGO 42128 сбоку, кабиной влево. Одна картинка у кузова и бока, как у легковой. Кран и колёса – отдельные детали."""
+    empty = (0, 0, 0, 0)
+    white, shade, edge = (236, 238, 240), (196, 200, 206), (58, 62, 70)
+    orange, dark_orange, blue = (240, 126, 30), (196, 92, 18), (40, 104, 200)
+    gray, light = (142, 148, 156), (196, 202, 210)
+    # Капот: белый верх с синей молнией, оранжевый низ. Решётка и бампер.
+    d.rectangle((2, 13, 9, 15), fill=white)
+    d.line((2, 12, 8, 12), fill=edge)
+    d.point([(3, 14), (4, 13), (5, 14), (6, 15), (7, 14), (8, 15)], fill=blue)
+    d.rectangle((2, 16, 9, 21), fill=orange)
+    d.rectangle((0, 12, 1, 19), fill=light)
+    d.line((0, 13, 0, 19), fill=gray)
+    d.rectangle((0, 20, 2, 21), fill=gray)
+    d.rectangle((2, 16, 3, 17), fill=(255, 240, 190))
+    # Кабина со сквозным окном и спальный отсек с рисунком.
+    d.rectangle((8, 6, 17, 15), fill=white)
+    d.line((8, 5, 17, 5), fill=edge)
+    d.line((8, 6, 8, 12), fill=edge)
+    d.rectangle((10, 8, 12, 12), fill=empty)
+    d.rectangle((9, 16, 17, 21), fill=orange)
+    d.line((9, 16, 13, 16), fill=blue)
+    d.line((13, 7, 13, 20), fill=edge)
+    d.rectangle((14, 8, 16, 13), fill=orange)
+    d.point([(14, 8), (15, 10), (16, 12), (14, 13)], fill=blue)
+    d.point([(15, 9), (15, 12)], fill=dark_orange)
+    d.point((11, 15), fill=edge)
+    # Маячки и выхлопная труба.
+    d.rectangle((10, 4, 12, 4), fill=(255, 150, 40))
+    d.line((17, 2, 17, 18), fill=gray)
+    d.point([(17, 2), (18, 2)], fill=light)
+    # Баки под дверью.
+    d.rectangle((9, 18, 15, 20), fill=gray)
+    d.line((9, 18, 15, 18), fill=light)
+    d.line((8, 21, 31, 21), fill=edge)
+    # Платформа с чёрно-жёлтым углом.
+    d.rectangle((18, 14, 31, 20), fill=orange)
+    d.line((18, 13, 31, 13), fill=edge)
+    d.line((18, 14, 31, 14), fill=shade)
+    d.line((18, 17, 31, 17), fill=dark_orange)
+    for y in range(15, 21):
+        d.line((30, y, 31, y), fill=YELLOW if y // 2 % 2 else BLACK)
+    # Арки: одна спереди, три сзади.
+    for x, size in ((3, 4), (18, 3), (22, 3), (26, 3)):
+        d.rectangle((x, 19, x + size - 1, 21), fill=empty)
+        d.line((x, 18, x + size - 1, 18), fill=edge)
+
+
+def truck_bottom(d):
+    """Дно эвакуатора сверху, 32x32: рама с вырезами под четыре оси, перед слева."""
+    d.rectangle((0, 9, 31, 22), fill=DARK, outline=EDGE)
+    for y in (12, 17):
+        d.rectangle((1, y, 30, y + 2), fill=STEEL)
+        d.line((1, y, 30, y), fill=LIGHT)
+    for x in (1, 7, 12, 17, 29):
+        d.rectangle((x, 10, x + 1, 21), fill=STEEL)
+        d.line((x, 10, x, 21), fill=LIGHT)
+    for x in (3, 18, 22, 26):
+        for top, edge in ((9, 11), (21, 20)):
+            d.rectangle((x, top, x + 2, top + 1), fill=(0, 0, 0, 0))
+            d.line((x, edge, x + 2, edge), fill=EDGE)
+
+
+def truck_chassis(d):
+    """Ходовая часть эвакуатора сверху, 32x32: вал и четыре оси на тех же местах, что в рецепте."""
+    d.rectangle((1, 14, 30, 17), fill=STEEL, outline=EDGE)
+    d.line((2, 15, 29, 15), fill=LIGHT)
+    for x in (1, 17, 22, 27):
+        d.rectangle((x, 3, x + 3, 28), fill=STEEL, outline=EDGE)
+        d.line((x + 1, 4, x + 1, 27), fill=LIGHT)
+        for y in (2, 26):
+            d.rectangle((x, y, x + 3, y + 3), fill=BLACK)
+        d.rectangle((x, 13, x + 3, 18), fill=DARK, outline=EDGE)
+
+
+def truck_wheel(d):
+    """Колесо эвакуатора, 32x32: толстая шина с протектором, светлый диск и восемь болтов."""
+    d.ellipse((1, 1, 30, 30), fill=BLACK)
+    for x, y in ((15, 1), (15, 29), (1, 15), (29, 15), (5, 5), (25, 5), (5, 25), (25, 25), (9, 2), (21, 2), (9, 28), (21, 28), (2, 9), (2, 21), (28, 9), (28, 21)):
+        d.rectangle((x, y, x + 1, y + 1), fill=(58, 58, 64))
+    d.arc((4, 4, 27, 27), 190, 260, fill=(74, 74, 80))
+    d.ellipse((7, 7, 24, 24), fill=(206, 211, 218), outline=STEEL)
+    for x, y in ((15, 9), (19, 11), (21, 15), (19, 19), (15, 21), (11, 19), (9, 15), (11, 11)):
+        d.rectangle((x, y, x + 1, y + 1), fill=DARK)
+    d.ellipse((13, 13, 18, 18), fill=STEEL, outline=EDGE)
+
+
+def truck_boom(d):
+    """Стрела эвакуатора сбоку, 32x32: форма как в рецепте, основание слева внизу, крюк справа."""
+    blue, light, dark = (40, 104, 200), (110, 176, 240), (22, 60, 124)
+    d.rectangle((1, 27, 15, 30), fill=STEEL, outline=EDGE)
+    d.polygon([(4, 26), (11, 26), (15, 9), (10, 7)], fill=blue, outline=dark)
+    d.line((6, 24, 11, 9), fill=light)
+    d.rectangle((10, 3, 26, 8), fill=blue, outline=dark)
+    d.line((12, 4, 25, 4), fill=light)
+    d.rectangle((26, 4, 30, 7), fill=(236, 238, 240), outline=EDGE)
+    # Поршни жёлтые, шток светлый.
+    d.line((12, 24, 15, 16), fill=YELLOW, width=2)
+    d.line((15, 15, 20, 9), fill=(206, 211, 218), width=2)
+    d.ellipse((10, 5, 14, 9), fill=STEEL, outline=EDGE)
+    for y in range(8, 20):
+        d.line((28 if y % 3 else 27, y, 29 if y % 3 else 30, y), fill=DARK)
+    d.rectangle((27, 20, 30, 22), fill=(240, 126, 30))
+    d.line([(29, 23), (29, 27), (26, 27), (26, 25)], fill=STEEL)
+
+
+def truck_hood(d):
+    """Капот эвакуатора сбоку, 32x32: форма как в рецепте. Белый верх с синей полосой, оранжевый низ, перед слева."""
+    white, orange, blue = (236, 238, 240), (240, 126, 30), (40, 104, 200)
+    d.polygon([(3, 9), (28, 7), (30, 9), (30, 13), (2, 13)], fill=white, outline=EDGE)
+    d.line((5, 9, 28, 8), fill=blue)
+    d.line([(4, 12), (7, 10), (10, 12), (13, 10), (16, 12), (19, 10), (22, 12), (25, 10), (28, 12)], fill=(110, 176, 240))
+    d.rectangle((2, 14, 30, 19), fill=orange, outline=(150, 70, 14))
+    d.line((3, 15, 29, 15), fill=(255, 170, 90))
+    d.rectangle((2, 19, 8, 25), fill=orange, outline=(150, 70, 14))
+    d.line((3, 19, 7, 19), fill=orange)
+
+
+def truck():
+    """Текстура эвакуатора в мире: плитки 16x16, номера те же, что в TowTruckModel."""
+    img = Image.new("RGBA", (64, 64))
+    d = ImageDraw.Draw(img)
+    white, orange, blue, gray = (236, 238, 240), (240, 126, 30), (40, 104, 200), (168, 174, 182)
+    plain = [white, orange, (196, 92, 18), blue, gray, STEEL, DARK, (34, 35, 40), (222, 227, 233), (255, 244, 204), (200, 34, 30)]
+    for tile, color in [*enumerate(plain), (13, orange), (14, (255, 156, 36)), (15, white)]:
+        x, y = tile % 4 * 16, tile // 4 * 16
+        d.rectangle((x, y, x + 15, y + 15), fill=color)
+    d.line((16, 33, 31, 33), fill=(255, 255, 245))
+    d.line((32, 33, 47, 33), fill=(255, 130, 110))
+    # Решётка: светлая рамка и вертикальные планки.
+    d.rectangle((48, 32, 63, 47), fill=(46, 48, 54), outline=(206, 211, 218))
+    for x in range(50, 62, 2):
+        d.line((x, 33, x, 46), fill=(190, 196, 204))
+    d.line((48, 39, 63, 39), fill=(206, 211, 218))
+    # Чёрно-жёлтые полосы наискосок.
+    for x in range(16):
+        for y in range(16):
+            d.point((x, 48 + y), fill=YELLOW if (x + y) // 4 % 2 else BLACK)
+    # Рисунок на спальном отсеке: белая рамка, синие молнии и красное пятно.
+    d.rectangle((16, 48, 31, 63), outline=white)
+    d.ellipse((20, 53, 27, 59), fill=(206, 52, 34), outline=(120, 30, 24))
+    for points in ([(18, 50), (20, 52), (19, 53), (22, 55)], [(29, 50), (27, 52), (28, 54), (26, 56)], [(18, 61), (21, 59), (23, 62), (26, 59), (29, 61)]):
+        d.line(points, fill=blue)
+    # Синяя молния на капоте.
+    for shift, color in ((0, blue), (1, (110, 176, 240))):
+        d.line([(48, 58 + shift), (51, 52 + shift), (53, 57 + shift), (56, 51 + shift), (58, 58 + shift), (61, 53 + shift), (63, 57 + shift)], fill=color)
+    save(img, "entity/tow_truck")
+
+
 def iron_beam(d):
     """Длинный квадратный брус по диагонали, чтобы не путать его со слитком: светлый верх, тёмный бок, торец внизу слева."""
     white, front, shade, edge = (240, 240, 240), (204, 204, 204), (146, 146, 146), (72, 72, 72)
@@ -374,9 +523,17 @@ if __name__ == "__main__":
         item(part.__name__, part)
     for name in ("car_body", "car_side"):
         item(name, crown_victoria, 32)
+    for name in ("truck_body", "truck_side"):
+        item(name, tow_truck, 32)
     for part in (car_bottom, car_hood, car_trunk, windshield, rear_window, front_side_window, rear_side_window, car_axles):
         item(part.__name__, part, 32)
+    item("truck_bottom", truck_bottom, 32)
+    item("truck_chassis", truck_chassis, 32)
+    item("truck_wheel", truck_wheel, 32)
+    item("truck_boom", truck_boom, 32)
+    item("truck_hood", truck_hood, 32)
     car()
+    truck()
     top()
     side()
     bottom()

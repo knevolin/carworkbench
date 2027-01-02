@@ -889,7 +889,7 @@ public class CarEntity extends Entity {
 		private float previous;
 		private float current;
 
-		private void tick(boolean open, boolean instantly) {
+		void tick(boolean open, boolean instantly) {
 			previous = current;
 			current = Mth.clamp(current + (open ? 0.1F : -0.1F), 0, 1);
 			if (instantly) {

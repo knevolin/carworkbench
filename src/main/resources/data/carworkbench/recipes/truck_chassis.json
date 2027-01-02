@@ -1,0 +1,20 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    "I       I  I  I",
+    "I       I  I  I",
+    "I       I  I  I",
+    "IIIIIIIIIIIIIII",
+    "I       I  I  I",
+    "I       I  I  I",
+    "I       I  I  I"
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    }
+  },
+  "result": {
+    "item": "carworkbench:truck_chassis"
+  }
+}
