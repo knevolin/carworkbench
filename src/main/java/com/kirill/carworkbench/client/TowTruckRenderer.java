@@ -1,6 +1,7 @@
 package com.kirill.carworkbench.client;
 
 import com.kirill.carworkbench.CarWorkbenchMod;
+import com.kirill.carworkbench.entity.CarEntity;
 import com.kirill.carworkbench.entity.TowTruckEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -11,6 +12,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import org.joml.Vector3f;
 
 /** Рисует дно эвакуатора и установленные на него детали. */
 public class TowTruckRenderer extends EntityRenderer<TowTruckEntity> {
@@ -33,7 +35,7 @@ public class TowTruckRenderer extends EntityRenderer<TowTruckEntity> {
 		}
 		for (int wheel = 0; wheel < TowTruckEntity.WHEELS_COUNT; wheel++) {
 			if (truck.hasWheel(wheel)) {
-				TowTruckModel.WHEELS[wheel].render(poseStack.last(), buffer, light);
+				wheel(wheel, truck.getSpin(partialTick), truck.getSteer(partialTick), poseStack, buffer, light);
 			}
 		}
 		if (truck.hasBody()) {
@@ -54,8 +56,62 @@ public class TowTruckRenderer extends EntityRenderer<TowTruckEntity> {
 		if (truck.hasBoom()) {
 			TowTruckModel.BOOM.render(poseStack.last(), buffer, light);
 		}
+		for (int seat = 0; seat < TowTruckEntity.SEATS_COUNT; seat++) {
+			if (truck.hasSeat(seat)) {
+				TowTruckModel.SEAT_BASES[seat].render(poseStack.last(), buffer, light);
+			}
+		}
+		if (truck.hasSteeringWheel()) {
+			TowTruckModel.STEERING_COLUMN.render(poseStack.last(), buffer, light);
+		}
+		carParts(truck, partialTick, poseStack, buffers, light);
 		poseStack.popPose();
 		super.render(truck, yaw, partialTick, poseStack, buffers, light);
+	}
+
+	/** Сиденья и руль от легковой, крупнее в полтора раза. Картинка другая, поэтому рисуются последними: после смены картинки прежний буфер уже закрыт. */
+	private static void carParts(TowTruckEntity truck, float partialTick, PoseStack poseStack, MultiBufferSource buffers, int light) {
+		if (truck.seatCount() == 0 && !truck.hasSteeringWheel()) {
+			return;
+		}
+		VertexConsumer buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(CarRenderer.TEXTURE));
+		for (int seat = 0; seat < TowTruckEntity.SEATS_COUNT; seat++) {
+			if (truck.hasSeat(seat)) {
+				poseStack.pushPose();
+				poseStack.translate(TowTruckEntity.seatX(seat), TowTruckModel.SEAT_BASE, TowTruckEntity.seatZ(seat));
+				poseStack.scale(1.3F, 1.3F, 1.3F);
+				// Ножки сиденья в модели легковой начинаются на высоте 0.36.
+				poseStack.translate(-CarEntity.seatX(seat), -0.36F, -CarEntity.seatZ(seat));
+				CarModel.SEATS[seat].render(poseStack.last(), buffer, light);
+				poseStack.popPose();
+			}
+		}
+		if (truck.hasSteeringWheel()) {
+			Vector3f center = TowTruckModel.STEERING_CENTER;
+			Vector3f carCenter = CarModel.STEERING_CENTER;
+			poseStack.pushPose();
+			poseStack.translate(center.x, center.y, center.z);
+			poseStack.mulPose(Axis.of(CarModel.STEERING_AXIS).rotationDegrees(100 * truck.getSteer(partialTick)));
+			poseStack.scale(1.5F, 1.5F, 1.5F);
+			poseStack.translate(-carCenter.x, -carCenter.y, -carCenter.z);
+			CarModel.STEERING_WHEEL.render(poseStack.last(), buffer, light);
+			poseStack.popPose();
+		}
+	}
+
+	/** Колесо катится вокруг ступицы, переднее ещё и поворачивается вслед за рулём. */
+	private static void wheel(int wheel, float spin, float steer, PoseStack poseStack, VertexConsumer buffer, int light) {
+		float x = TowTruckEntity.wheelX(wheel);
+		float z = TowTruckEntity.wheelZ(wheel);
+		poseStack.pushPose();
+		poseStack.translate(x, TowTruckModel.HUB_Y, z);
+		if (z > 0) {
+			poseStack.mulPose(Axis.YP.rotationDegrees(20 * steer));
+		}
+		poseStack.mulPose(Axis.XP.rotation(spin));
+		poseStack.translate(-x, -TowTruckModel.HUB_Y, -z);
+		TowTruckModel.WHEELS[wheel].render(poseStack.last(), buffer, light);
+		poseStack.popPose();
 	}
 
 	@Override

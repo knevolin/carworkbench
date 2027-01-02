@@ -37,6 +37,7 @@
   "message.carworkbench.no_fuel": "The tank is empty: pour in a fuel bucket",
   "message.carworkbench.tank_full": "The bucket does not fit: the tank is at %s%%",
   "message.carworkbench.no_engine_for_fuel": "Mount the engine first",
+  "message.carworkbench.truck_cannot_drive": "The tow truck will not move: it needs an engine, a steering wheel and eight wheels",
   "message.carworkbench.cannot_drive": "The car needs an engine, a steering wheel and four wheels",
   "message.carworkbench.no_room_for_body": "Not enough room for the body above the car bottom"
 }

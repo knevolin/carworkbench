@@ -15,7 +15,8 @@ import org.joml.Vector3f;
 
 /** Рисует дно и установленные на него детали. */
 public class CarRenderer extends EntityRenderer<CarEntity> {
-	private static final ResourceLocation TEXTURE = new ResourceLocation(CarWorkbenchMod.MOD_ID, "textures/entity/car.png");
+	/** Сиденья и руль у эвакуатора те же, поэтому картинка нужна и ему. */
+	static final ResourceLocation TEXTURE = new ResourceLocation(CarWorkbenchMod.MOD_ID, "textures/entity/car.png");
 
 	public CarRenderer(EntityRendererProvider.Context context) {
 		super(context);

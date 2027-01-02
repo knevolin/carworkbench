@@ -15,7 +15,7 @@ final class TowTruckModel {
 	/** Вокруг осей вырезы. */
 	private static final float[] AXLES = axles();
 	/** Высота середины колёс. */
-	private static final float HUB_Y = 0.3F;
+	static final float HUB_Y = 0.3F;
 	private static final float ARCH = 0.53F;
 
 	static final CarModel BOTTOM = bottom();
@@ -26,6 +26,12 @@ final class TowTruckModel {
 	static final float HOOD_HINGE_Y = 1.66F, HOOD_HINGE_Z = 2.26F;
 	static final CarModel HOOD = hood();
 	static final CarModel ENGINE = engine();
+	/** Середина руля. Сам руль и сиденья рисуются из CarModel, только крупнее. */
+	static final Vector3f STEERING_CENTER = new Vector3f(TowTruckEntity.seatX(TowTruckEntity.DRIVER_SEAT), 1.46F, 1.80F);
+	static final CarModel STEERING_COLUMN = steeringColumn();
+	/** Подставки под сиденья: номера те же, что в TowTruckEntity. */
+	static final float SEAT_BASE = 0.655F;
+	static final CarModel[] SEAT_BASES = {seatBase(0), seatBase(1)};
 	static final CarModel BOOM = boom();
 
 	private TowTruckModel() {
@@ -230,6 +236,22 @@ final class TowTruckModel {
 		m.box(STEEL_DARK, -0.06F, 0.06F, 0.84F, 0.96F, 3.56F, 3.66F);
 		m.box(BLACK, -0.36F, 0.36F, 0.86F, 0.94F, 3.66F, 3.70F);
 		m.box(BLACK, -0.04F, 0.04F, 0.54F, 1.26F, 3.665F, 3.705F);
+		return m;
+	}
+
+	private static CarModel steeringColumn() {
+		CarModel m = new CarModel();
+		float x = STEERING_CENTER.x;
+		tube(m, STEEL_DARK, new Vector3f(x, 0.34F, 2.08F), new Vector3f(x, 1.43F, 1.84F), 0.04F);
+		return m;
+	}
+
+	private static CarModel seatBase(int seat) {
+		CarModel m = new CarModel();
+		float x = TowTruckEntity.seatX(seat);
+		float z = TowTruckEntity.seatZ(seat);
+		m.box(STEEL_DARK, x - 0.24F, x + 0.24F, 0.34F, SEAT_BASE, z - 0.24F, z + 0.24F);
+		m.box(BLACK, x - 0.27F, x + 0.27F, 0.34F, 0.40F, z - 0.27F, z + 0.27F);
 		return m;
 	}
 

@@ -1,6 +1,7 @@
 package com.kirill.carworkbench.test;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ import com.google.gson.JsonSyntaxException;
 import com.kirill.carworkbench.CarWorkbenchMod;
 import com.kirill.carworkbench.block.ModBlocks;
 import com.kirill.carworkbench.entity.CarEntity;
+import com.kirill.carworkbench.entity.DrivableEntity;
 import com.kirill.carworkbench.entity.ModEntities;
 import com.kirill.carworkbench.entity.TowTruckEntity;
 import com.kirill.carworkbench.entity.TowTruckPart;
@@ -555,10 +557,13 @@ public final class CarWorkbenchGameTest {
 		clickTruck(truck, player, new Vec3(0, 1.7, 3));
 		helper.assertTrue(truck.hasChassis() && !truck.isHoodOpen(), "mounting must not open the hood");
 		player.getInventory().clearContent();
-		for (Vec3 cab : List.of(new Vec3(0, 2.5, 2.2), new Vec3(1.5, 1.5, 1), new Vec3(0, 1.4, -2))) {
+		for (Vec3 cab : List.of(new Vec3(0, 2.5, 2), new Vec3(1.5, 1.5, 1), new Vec3(0, 1.4, -2))) {
 			clickTruck(truck, player, cab);
 			helper.assertTrue(!truck.isHoodOpen(), "click at " + cab + " must not open the hood");
 		}
+		// Через капот в лобовое окно: это кабина.
+		clickTruck(truck, player, new Vec3(0, 1.6, 5.5), new Vec3(0, 2.6, 2));
+		helper.assertTrue(!truck.isHoodOpen(), "click at the windshield must not open the hood");
 		clickTruck(truck, player, new Vec3(1.5, 1, 3));
 		helper.assertTrue(truck.isHoodOpen(), "click must open the hood");
 
@@ -589,7 +594,7 @@ public final class CarWorkbenchGameTest {
 			TowTruckEntity truck = trucks(helper).get(0);
 			for (Item part : withHood ? List.of(ModItems.TRUCK_BODY.get(), ModItems.TRUCK_HOOD.get()) : List.of(ModItems.TRUCK_BODY.get())) {
 				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
-				clickTruck(truck, player, nose);
+				clickTruck(truck, player, new Vec3(0, 0.3, 3));
 			}
 			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.ENGINE.get()));
 			clickTruck(truck, player, new Vec3(0, 1.4, -2));
@@ -634,10 +639,267 @@ public final class CarWorkbenchGameTest {
 		}
 	}
 
+	/** Сиденья и руль от легковой ставятся до кузова и после него. Клик по кабине сажает, водитель слева. Снимаются они после кузова. */
+	@GameTest(template = "empty")
+	public static void truckSeatsAndSteeringWheel(GameTestHelper helper) {
+		Item seat = ModItems.SEAT.get();
+		Item wheel = ModItems.STEERING_WHEEL.get();
+		Item body = ModItems.TRUCK_BODY.get();
+		Vec3 leftDoor = new Vec3(1.4, 1.5, 1.3);
+		Vec3 rightDoor = new Vec3(-1.4, 1.5, 1.3);
+		for (boolean bodyFirst : new boolean[] {false, true}) {
+			ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+			placeCar(helper, player);
+			TowTruckEntity truck = trucks(helper).get(0);
+			for (Item part : bodyFirst ? List.of(body, seat, wheel) : List.of(seat, wheel, body)) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part, 4));
+				if (part == seat) {
+					clickTruck(truck, player, new Vec3(-3.2, 0, 1.3), new Vec3(-1.4, 0.2, 1.3));
+					helper.assertTrue(truck.hasSeat(0) && !truck.hasSeat(1), "first seat must go to the clicked side");
+				}
+				clickTruck(truck, player, new Vec3(1.4, 0.2, 1.3));
+				clickTruck(truck, player, new Vec3(1.4, 0.2, 1.3));
+				helper.assertTrue(player.getMainHandItem().getCount() == (part == seat ? 2 : 3), part + " must be spent as needed, left " + player.getMainHandItem().getCount());
+			}
+			helper.assertTrue(truck.seatCount() == 2 && truck.hasSteeringWheel() && truck.hasBody(), "everything must be mounted");
+			player.getInventory().clearContent();
+
+			clickTruck(truck, player, new Vec3(1.4, 1.4, -2));
+			helper.assertTrue(player.getVehicle() == null, "click at the platform must not seat");
+			clickTruck(truck, player, new Vec3(1.4, 1, 3));
+			helper.assertTrue(player.getVehicle() == null, "click at the nose must not seat");
+			clickTruck(truck, player, leftDoor);
+			helper.assertTrue(player.getVehicle() == truck && truck.seatOf(player) == TowTruckEntity.DRIVER_SEAT, "left door must lead to the driver seat");
+			truck.positionRider(player);
+			Vec3 place = player.getEyePosition().subtract(truck.position()).yRot(truck.getYRot() * Mth.DEG_TO_RAD);
+			helper.assertTrue(place.distanceTo(new Vec3(0.6, TowTruckEntity.RIDER_EYES, 1.15)) < 1.0E-4, "driver must look through the windshield, eyes at " + place);
+			ServerPlayer second = player(helper);
+			clickTruck(truck, second, new Vec3(3.2, 0, 1.3), leftDoor);
+			helper.assertTrue(second.getVehicle() == truck && truck.seatOf(second) == 0, "second player must take the other seat");
+			ServerPlayer third = player(helper);
+			clickTruck(truck, third, new Vec3(-3.2, 0, 1.3), rightDoor);
+			helper.assertTrue(third.getVehicle() == null, "there are only two seats");
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(truck.save(saved), "truck must be saved");
+			TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.seatCount() == 2 && loaded.hasSteeringWheel() && saved.getUUID("Rider1").equals(player.getUUID()), "seats and riders must survive saving");
+
+			player.stopRiding();
+			Vec3 left = player.position().subtract(truck.position()).yRot(truck.getYRot() * Mth.DEG_TO_RAD);
+			helper.assertTrue(left.x > 1.5 && left.x < 2.5 && Math.abs(left.z - 1.15) < 0.3 && Math.abs(left.y) < 0.01, "driver must leave at the left door, got " + left);
+			for (Item expected : List.of(body, wheel, seat, seat, ModItems.TRUCK_BOTTOM.get())) {
+				truck.getParts()[1].hurt(third.damageSources().playerAttack(third), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(expected)), "must drop " + expected + ", got " + dropsOf(helper));
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			helper.assertTrue(second.getVehicle() == null, "passenger must leave the removed seat");
+			second.server.getPlayerList().remove(second);
+			third.server.getPlayerList().remove(third);
+			if (bodyFirst) {
+				finish(helper, player);
+			} else {
+				player.server.getPlayerList().remove(player);
+			}
+		}
+	}
+
+	/** Собранный эвакуатор едет под любым углом вдвое медленнее легковой, тормозит, сдаёт назад и поворачивает. Без важной детали стоит. */
+	@GameTest(template = "empty")
+	public static void truckDrives(GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		BlockPos middle = arenaFloor(helper).offset(0, 0, 300);
+		arena(helper, middle, Blocks.STONE);
+		for (String without : List.of("Engine", "SteeringWheel", "Wheels", "Fuel")) {
+			TowTruckEntity truck = truckAt(helper, middle, 0, without);
+			player.startRiding(truck, true);
+			Vec3 start = truck.position();
+			drive(truck, player, 1, 1, 40);
+			helper.assertTrue(truck.position().equals(start) && truck.getYRot() == 0, "must not drive without " + without);
+			leave(player);
+		}
+		for (float yaw : new float[] {0, -90, 37, 200}) {
+			String where = ", yaw " + yaw;
+			TowTruckEntity truck = truckAt(helper, middle, yaw, "");
+			player.startRiding(truck, true);
+			helper.assertTrue(truck.seatOf(player) == TowTruckEntity.DRIVER_SEAT, "driver must sit" + where);
+			Vec3 start = truck.position();
+			drive(truck, player, 0, 1, 20);
+			helper.assertTrue(truck.position().equals(start) && truck.getYRot() == yaw, "must not turn in place" + where);
+			drive(truck, player, 0, 0, 10);
+			drive(truck, player, 1, 0, 40);
+			Vec3 path = truck.position().subtract(start).yRot(yaw * Mth.DEG_TO_RAD);
+			helper.assertTrue(path.z > 11 && Math.abs(path.x) < 0.01 && Math.abs(path.y) < 1.0E-4, "must drive straight ahead, got " + path + where);
+			helper.assertTrue(Math.abs(truck.getSpeed() - CAR_SPEED_LIMIT / 2) < 0.001, "must be half as fast as the car, got " + truck.getSpeed() + where);
+			helper.assertTrue(Math.abs(truck.getFuel() - DrivableEntity.TANK + path.z) < 0.05, "fuel must be spent by distance, left " + truck.getFuel() + where);
+			helper.assertTrue(Math.abs(player.getEyeY() - truck.getY() - TowTruckEntity.RIDER_EYES - TowTruckEntity.WHEELS_LIFT) < 1.0E-4 && player.position().distanceTo(truck.position()) < 2, "driver must move with the truck" + where);
+			for (var part : truck.getParts()) {
+				helper.assertTrue(part.position().distanceTo(truck.position()) < 5, "parts must move with the truck" + where);
+			}
+			drive(truck, player, -1, 0, 9);
+			helper.assertTrue(Math.abs(truck.getSpeed()) < 0.05, "must brake, got " + truck.getSpeed() + where);
+			Vec3 stop = truck.position();
+			drive(truck, player, -1, 0, 30);
+			helper.assertTrue(truck.position().subtract(stop).yRot(yaw * Mth.DEG_TO_RAD).z < -2 && truck.getSpeed() >= -0.1251, "must drive back slowly, got " + truck.getSpeed() + where);
+			leave(player);
+			for (int side : new int[] {1, -1}) {
+				truck = truckAt(helper, middle, yaw, "");
+				player.startRiding(truck, true);
+				drive(truck, player, 1, side, 30);
+				float turn = Mth.wrapDegrees(truck.getYRot() - yaw);
+				helper.assertTrue(turn * side < -15, "A must turn left and D right, got " + turn + where);
+				double speed = truck.getSpeed();
+				leave(player);
+				Vec3 left = truck.position();
+				drive(truck, player, 1, 0, 20);
+				helper.assertTrue(speed > 0.3 && truck.getSpeed() == 0 && truck.position().distanceTo(left) < 1, "truck without a driver must stop" + where);
+			}
+		}
+		// Ведро топлива, как у легковой: без двигателя не заливается, пятое не помещается.
+		TowTruckEntity truck = truckAt(helper, middle, 0, "Engine");
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.FUEL_BUCKET.get()));
+		truck.interactAt(player, Vec3.ZERO, InteractionHand.MAIN_HAND);
+		helper.assertTrue(player.getMainHandItem().is(ModItems.FUEL_BUCKET.get()), "fuel needs the engine");
+		truck = truckAt(helper, middle, 0, "Fuel");
+		for (int bucket = 1; bucket <= 5; bucket++) {
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.FUEL_BUCKET.get()));
+			truck.interactAt(player, Vec3.ZERO, InteractionHand.MAIN_HAND);
+			helper.assertTrue(player.getMainHandItem().is(bucket <= 4 ? Items.BUCKET : ModItems.FUEL_BUCKET.get()) && truck.getFuel() == Math.min(bucket, 4) * DrivableEntity.FUEL_BUCKET, "bucket " + bucket + " is poured wrongly, fuel " + truck.getFuel());
+		}
+		arena(helper, middle, Blocks.AIR);
+		finish(helper, player);
+	}
+
+	/** Эвакуатор заезжает на блок, останавливается у стены и перед низкой балкой, отталкивает моба и при случайной езде не попадает в блоки. */
+	@GameTest(template = "empty", timeoutTicks = 1200)
+	public static void truckMeetsObstacles(GameTestHelper helper) {
+		BlockPos middle = arenaFloor(helper).offset(0, 0, 450);
+		for (int x = -32; x <= 32; x += 16) {
+			for (int z = -32; z <= 32; z += 16) {
+				helper.getLevel().setChunkForced(middle.getX() + x >> 4, middle.getZ() + z >> 4, true);
+			}
+		}
+		helper.startSequence()
+				.thenWaitUntil(() -> helper.assertTrue(helper.getLevel().isPositionEntityTicking(middle.offset(0, 0, -16)) && helper.getLevel().isPositionEntityTicking(middle), "arena is not loaded"))
+				.thenExecute(() -> truckAmongObstacles(helper, middle));
+	}
+
+	private static void truckAmongObstacles(GameTestHelper helper, BlockPos middle) {
+		ServerPlayer player = player(helper);
+		arena(helper, middle, Blocks.STONE);
+		var level = helper.getLevel();
+		// Ступенька, стена и балка на высоте трёх блоков: под неё не проходит кабина.
+		for (String kind : List.of("step", "wall", "beam")) {
+			for (int x = -4; x <= 4; x++) {
+				for (int y = 1; y <= 3; y++) {
+					for (int z = 7; z <= 9; z++) {
+						boolean solid = kind.equals("step") ? y == 1 : kind.equals("wall") ? y <= 2 : y == 3;
+						level.setBlockAndUpdate(middle.offset(x, y, z), (solid ? Blocks.STONE : Blocks.AIR).defaultBlockState());
+					}
+				}
+			}
+			TowTruckEntity truck = truckAt(helper, middle.offset(0, 0, -6), 0, "");
+			player.startRiding(truck, true);
+			double ground = truck.getY();
+			if (kind.equals("step")) {
+				drive(truck, player, 1, 0, 45);
+				helper.assertTrue(Math.abs(truck.getY() - ground - 1) < 1.0E-4, "must climb one block, got " + (truck.getY() - ground));
+			} else {
+				drive(truck, player, 1, 0, 60);
+				double nose = truck.getZ() + TowTruckEntity.LENGTH / 2 - middle.getZ();
+				helper.assertTrue(truck.getY() == ground && nose > 6.8 && nose < 7.1 && truck.getSpeed() == 0, kind + " must stop the truck, nose at " + nose);
+				drive(truck, player, -1, 0, 30);
+				helper.assertTrue(truck.getZ() + TowTruckEntity.LENGTH / 2 - middle.getZ() < nose - 1, "must back off from the " + kind);
+			}
+			leave(player);
+		}
+		for (BlockPos pos : BlockPos.betweenClosed(middle.offset(-4, 1, 7), middle.offset(4, 3, 9))) {
+			level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+		}
+
+		TowTruckEntity ram = truckAt(helper, middle, 180, "");
+		var pig = EntityType.PIG.create(level);
+		pig.setPos(ram.position().add(0, 0, -7));
+		level.addFreshEntity(pig);
+		player.startRiding(ram, true);
+		float health = pig.getHealth();
+		boolean pushed = false;
+		for (int tick = 0; tick < 30; tick++) {
+			drive(ram, player, 1, 0, 1);
+			pushed |= pig.getDeltaMovement().z < -0.2;
+			pig.tick();
+		}
+		helper.assertTrue(pushed && pig.getHealth() == health && pig.isAlive(), "pig must be pushed and not hurt");
+		pig.discard();
+		leave(player);
+
+		RandomSource random = RandomSource.create(11);
+		for (int pillar = 0; pillar < 14; pillar++) {
+			BlockPos pos = middle.offset(random.nextInt(37) - 18, 1, random.nextInt(37) - 18);
+			if (pos.distSqr(middle) > 50) {
+				level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+				if (random.nextBoolean()) {
+					level.setBlockAndUpdate(pos.above(), Blocks.STONE.defaultBlockState());
+				}
+			}
+		}
+		TowTruckEntity truck = truckAt(helper, middle, 0, "");
+		player.startRiding(truck, true);
+		double way = 0;
+		float gas = 1;
+		float wheel = 0;
+		for (int tick = 0; tick < 4000; tick++) {
+			if (tick % 25 == 0) {
+				gas = random.nextInt(3) == 0 ? -1 : 1;
+				wheel = random.nextInt(3) - 1;
+			}
+			Vec3 before = truck.position();
+			drive(truck, player, gas, wheel, 1);
+			way += truck.position().distanceTo(before);
+			helper.assertTrue(truck.isClearOfBlocks(), "truck is inside a block on tick " + tick + " at " + truck.position().subtract(Vec3.atLowerCornerOf(middle)) + ", yaw " + truck.getYRot());
+			helper.assertTrue(truck.getY() > middle.getY() + 0.99 && Math.abs(truck.getX() - middle.getX()) < 21 && Math.abs(truck.getZ() - middle.getZ()) < 21, "truck must stay in the arena");
+		}
+		LogUtils.getLogger().info("CW random truck driving: {} blocks", way);
+		helper.assertTrue(way > 100, "truck must really drive, got " + way);
+		leave(player);
+		arena(helper, middle, Blocks.AIR);
+		finish(helper, player);
+	}
+
+	/** Собранный эвакуатор без одной детали. В мир не добавлен: тест сам двигает его. */
+	private static TowTruckEntity truckAt(GameTestHelper helper, BlockPos floor, float yaw, String without) {
+		TowTruckEntity truck = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+		CompoundTag parts = new CompoundTag();
+		for (String part : List.of("Body", "Chassis", "Engine", "SteeringWheel", "Hood", "Boom")) {
+			parts.putBoolean(part, !part.equals(without));
+		}
+		parts.putFloat("Fuel", without.equals("Fuel") ? 0 : DrivableEntity.TANK);
+		parts.putInt("Wheels", without.equals("Wheels") ? 127 : 255);
+		parts.putByte("Seats", (byte) 3);
+		CompoundTag tag = new CompoundTag();
+		truck.saveWithoutId(tag);
+		truck.load(tag.merge(parts));
+		truck.setPos(floor.getX() + 0.5, floor.getY() + 1, floor.getZ() + 0.5);
+		truck.setYRot(yaw);
+		truck.tick();
+		return truck;
+	}
+
 	/** Клик в точку машины: вбок, вверх и вдоль от её середины, перед в сторону плюса. Порядок вызовов тот же, что в игре. */
 	private static void clickTruck(TowTruckEntity truck, ServerPlayer player, Vec3 point) {
-		var part = truck.getParts()[point.z >= 2.21 ? 3 : point.z >= 0.4 ? 2 : 0];
-		Vec3 hit = truck.position().add(point.yRot(-truck.getYRot() * Mth.DEG_TO_RAD)).subtract(part.position());
+		clickTruck(truck, player, new Vec3(3.2, 0, point.z), point);
+	}
+
+	/** То же, но видно, откуда кликает игрок. Взгляд попадает в ближайшую часть, как в игре. */
+	private static void clickTruck(TowTruckEntity truck, ServerPlayer player, Vec3 stand, Vec3 point) {
+		float back = -truck.getYRot() * Mth.DEG_TO_RAD;
+		player.setPos(truck.position().add(stand.yRot(back)));
+		Vec3 eye = player.getEyePosition();
+		Vec3 end = eye.add(truck.position().add(point.yRot(back)).subtract(eye).normalize().scale(10));
+		var part = Arrays.stream(truck.getParts()).filter(Entity::isPickable).filter(candidate -> candidate.getBoundingBox().clip(eye, end).isPresent())
+				.min(Comparator.comparingDouble(candidate -> candidate.getBoundingBox().clip(eye, end).orElseThrow().distanceTo(eye))).orElseThrow();
+		Vec3 hit = part.getBoundingBox().clip(eye, end).orElseThrow().subtract(part.position());
 		if (!part.interactAt(player, hit, InteractionHand.MAIN_HAND).consumesAction()) {
 			part.interact(player, InteractionHand.MAIN_HAND);
 		}
@@ -2205,7 +2467,7 @@ public final class CarWorkbenchGameTest {
 	}
 
 	/** Держит клавиши столько тиков. Вперёд и влево – больше нуля. */
-	private static void drive(CarEntity car, ServerPlayer player, float gas, float wheel, int ticks) {
+	private static void drive(DrivableEntity car, ServerPlayer player, float gas, float wheel, int ticks) {
 		for (int tick = 0; tick < ticks; tick++) {
 			player.zza = gas;
 			player.xxa = wheel;

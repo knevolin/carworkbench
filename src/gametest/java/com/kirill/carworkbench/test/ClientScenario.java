@@ -501,6 +501,23 @@ public final class ClientScenario {
 		check(onClient(() -> clientTruck().liftSwing.get(1) == 1), "truck must rise on eight wheels");
 		truckShot("truck-wheels.png", center, 3.5, 3.6, -5);
 
+		// Сиденья и руль от легковой, с того же места.
+		for (Item part : List.of(ModItems.SEAT.get(), ModItems.STEERING_WHEEL.get())) {
+			int count = part == ModItems.SEAT.get() ? 2 : 1;
+			command("item replace entity @s weapon.mainhand with " + ForgeRegistries.ITEMS.getKey(part) + " " + count);
+			command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x, center.y, center.z - 3.2));
+			waitFor(() -> MC.player.getMainHandItem().is(part) && MC.player.position().distanceTo(center.add(0, 0, -3.2)) < 0.1, 15);
+			look(center.add(0.2, 0.3, -1.45));
+			for (int left = count - 1; left >= 0; left--) {
+				int rest = left;
+				press(MC.options.keyUse);
+				waitFor(() -> MC.player.getMainHandItem().getCount() == rest, 10);
+				sleepTicks(5);
+			}
+		}
+		check(onClient(() -> clientTruck().seatCount() == 2 && clientTruck().hasSteeringWheel()), "seats and the steering wheel must be mounted");
+		truckShot("truck-seats.png", center, 4.5, 3, -3);
+
 		// Задний конец в четырёх блоках от середины: без частей игра не заметила бы клик.
 		command("item replace entity @s weapon.mainhand with carworkbench:truck_body");
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x - 3.6, center.y, center.z - 3.2));
@@ -544,11 +561,13 @@ public final class ClientScenario {
 		truckShot("truck-back.png", center, -7, 2.6, -5);
 		truckShot("truck-top.png", center, -2, 6, -4);
 
-		// Удары в творческом режиме по заднему концу: стрела, капот, двигатель, кузов, колёса, ходовая часть, дно.
+		Vec3 parked = driveTruck(center);
+
+		// Удары в творческом режиме по заднему концу: стрела, капот, двигатель, кузов, руль, сиденья, колёса, ходовая часть, дно.
 		command("gamemode creative");
-		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x - 3.6, center.y, center.z - 3.2));
-		waitFor(() -> MC.player.position().distanceTo(center.add(-3.6, 0, -3.2)) < 0.1, 15);
-		look(center.add(-3.7, 0.2, -1.45));
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", parked.x - 3.6, parked.y, parked.z - 3.2));
+		waitFor(() -> MC.player.position().distanceTo(parked.add(-3.6, 0, -3.2)) < 0.1, 15);
+		look(parked.add(-3.7, 0.2, -1.45));
 		press(MC.options.keyAttack);
 		waitFor(() -> clientTruck() != null && !clientTruck().hasBoom(), 10);
 		sleepTicks(10);
@@ -560,6 +579,15 @@ public final class ClientScenario {
 		sleepTicks(10);
 		press(MC.options.keyAttack);
 		waitFor(() -> clientTruck() != null && !clientTruck().hasBody(), 10);
+		sleepTicks(10);
+		press(MC.options.keyAttack);
+		waitFor(() -> clientTruck() != null && !clientTruck().hasSteeringWheel(), 10);
+		for (int left = 1; left >= 0; left--) {
+			int seats = left;
+			sleepTicks(10);
+			press(MC.options.keyAttack);
+			waitFor(() -> clientTruck() != null && clientTruck().seatCount() == seats, 10);
+		}
 		for (int left = 7; left >= 0; left--) {
 			int wheels = left;
 			sleepTicks(10);
@@ -573,6 +601,67 @@ public final class ClientScenario {
 		press(MC.options.keyAttack);
 		waitFor(() -> clientTruck() == null, 10);
 		onClient(() -> MC.options.hideGui = false);
+	}
+
+	/** Заправляет, садится за руль кликом по двери, едет вперёд и выходит. Возвращает новое место машины. */
+	private static Vec3 driveTruck(Vec3 center) throws Exception {
+		Vec3 stand = center.add(1.3, 0, -3);
+		command("item replace entity @s weapon.mainhand with carworkbench:fuel_bucket");
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.FUEL_BUCKET.get()) && MC.player.position().distanceTo(stand) < 0.1, 15);
+		look(center.add(1.3, 1.6, -1.4));
+		press(MC.options.keyUse);
+		waitFor(() -> MC.player.getMainHandItem().is(Items.BUCKET), 10);
+		command("clear @s");
+		waitFor(() -> MC.player.getMainHandItem().isEmpty(), 10);
+		sleepTicks(5);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.player.getVehicle() == clientTruck() && clientTruck().seatOf(MC.player) == TowTruckEntity.DRIVER_SEAT, 10);
+		sleepTicks(20);
+		// Машина стоит передом на восток.
+		look(center.add(20, 1.2, -0.6));
+		screenshot("truck-inside.png");
+		onClient(() -> {
+			MC.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+			return null;
+		});
+		look(center.add(10, 3.6, -3.5));
+		screenshot("truck-driver.png");
+		look(center.add(20, 1.2, -0.6));
+		onClient(() -> {
+			MC.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+			return null;
+		});
+		hold(MC.options.keyUp, true);
+		try {
+			waitFor(() -> clientTruck().position().x > center.x + 6, 15);
+			double speed = onClient(() -> (double) clientTruck().getSpeed());
+			check(speed > 0.3 && speed < 0.401, "truck must drive at half speed, got " + speed);
+			screenshot("truck-driving.png");
+		} finally {
+			hold(MC.options.keyUp, false);
+		}
+		hold(MC.options.keyDown, true);
+		waitFor(() -> clientTruck().getSpeed() <= 0, 10);
+		hold(MC.options.keyDown, false);
+		waitFor(() -> clientTruck().getSpeed() == 0, 10);
+		sleepTicks(20);
+		Vec3 parked = onClient(() -> clientTruck().position());
+		check(onServer(s -> player(s).getVehicle().position()).distanceTo(parked) < 0.05 && Math.abs(parked.z - center.z) < 0.01 && parked.y == center.y, "client and server must agree, got " + parked.subtract(center));
+		onClient(() -> {
+			MC.options.setCameraType(CameraType.FIRST_PERSON);
+			return null;
+		});
+		hold(MC.options.keyShift, true);
+		try {
+			waitFor(() -> !MC.player.isPassenger(), 10);
+		} finally {
+			hold(MC.options.keyShift, false);
+		}
+		sleepTicks(10);
+		Vec3 left = onClient(() -> MC.player.position()).subtract(parked);
+		check(left.z < -1.5 && left.z > -3 && Math.abs(left.y) < 0.01, "must leave at the left door, got " + left);
+		return parked;
 	}
 
 	private static TowTruckEntity clientTruck() {

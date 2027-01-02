@@ -18,7 +18,6 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -29,10 +28,10 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.entity.PartEntity;
 
 /**
- * Эвакуатор: дно, ходовая часть, восемь колёс, двигатель, кузов, капот и стрела. Игра ищет сущности не дальше двух блоков от их центра, а он длиной восемь,
+ * Эвакуатор: дно, ходовая часть, восемь колёс, руль, два сиденья, двигатель, кузов, капот и стрела. Игра ищет сущности не дальше двух блоков от их центра, а он длиной восемь,
  * поэтому разделён по длине на части TowTruckPart, как дракон Края.
  */
-public class TowTruckEntity extends Entity {
+public class TowTruckEntity extends DrivableEntity {
 	public static final float WIDTH = 3, LENGTH = 8;
 	public static final float BOTTOM_HEIGHT = 0.35F, BODY_HEIGHT = 2.9F;
 	/** Места осей по длине: одна спереди и три сзади. */
@@ -41,6 +40,12 @@ public class TowTruckEntity extends Entity {
 	private static final int ALL_WHEELS = (1 << WHEELS_COUNT) - 1;
 	/** На столько машина поднимается, когда стоят все колёса. */
 	public static final float WHEELS_LIFT = 0.2F;
+	public static final int SEATS_COUNT = 2;
+	/** Сиденья стоят высоко, как в настоящем тягаче: сидящий смотрит поверх капота. Высоты над низом машины без колёс. */
+	private static final float SEAT_X = 0.6F, SEAT_Z = 1.25F;
+	public static final float CUSHION = 0.965F, RIDER_EYES = 2.0F;
+	/** Вдвое медленнее легковой. Колёсная база – от передней оси до середины задних. */
+	private static final Shape SHAPE = new Shape(WIDTH, LENGTH, 5.05, 0.5F, 0.4, 0.125, 1.35, -2.6, -1.3, 0, 1.3, 2.6);
 	/** Столько же урона выдерживает легковая машина. */
 	private static final float STRENGTH = 4;
 
@@ -51,6 +56,7 @@ public class TowTruckEntity extends Entity {
 	/** Отсюда и до самого переда – капот: клик по этой части открывает его. */
 	private static final double HOOD_FROM = 2.2;
 
+	private static final int CAB = 2, HOOD = 3;
 	/** Две половины платформы, кабина со спальным отсеком, капот. */
 	private static final List<Section> SECTIONS = List.of(new Section(-4, -1.8, 1.46), new Section(-1.8, 0.4, 1.46), new Section(0.4, HOOD_FROM, BODY_HEIGHT), new Section(HOOD_FROM, 4, 1.75));
 
@@ -64,7 +70,6 @@ public class TowTruckEntity extends Entity {
 	private static final EntityDataAccessor<Boolean> HAS_BOOM = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HAS_HOOD = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HOOD_OPEN = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
-	private static final EntityDataAccessor<Boolean> HAS_ENGINE = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
 	/** Восемь колёс в одном числе: бит с номером колеса включён, если оно стоит. */
 	private static final EntityDataAccessor<Integer> WHEELS = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.INT);
 
@@ -74,8 +79,6 @@ public class TowTruckEntity extends Entity {
 
 	private final TowTruckPart[] parts;
 	private float damage;
-	private int moveSteps;
-	private Vec3 moveTarget = Vec3.ZERO;
 
 	public TowTruckEntity(EntityType<? extends TowTruckEntity> type, Level level) {
 		super(type, level);
@@ -111,13 +114,13 @@ public class TowTruckEntity extends Entity {
 
 	@Override
 	protected void defineSynchedData() {
+		super.defineSynchedData();
 		entityData.define(HAS_BODY, false);
 		entityData.define(HAS_CHASSIS, false);
 		entityData.define(WHEELS, 0);
 		entityData.define(HAS_BOOM, false);
 		entityData.define(HAS_HOOD, false);
 		entityData.define(HOOD_OPEN, false);
-		entityData.define(HAS_ENGINE, false);
 	}
 
 	public boolean hasBody() {
@@ -139,10 +142,6 @@ public class TowTruckEntity extends Entity {
 
 	public boolean isHoodOpen() {
 		return entityData.get(HOOD_OPEN);
-	}
-
-	public boolean hasEngine() {
-		return entityData.get(HAS_ENGINE);
 	}
 
 	public boolean hasWheel(int wheel) {
@@ -167,8 +166,63 @@ public class TowTruckEntity extends Entity {
 	}
 
 	/** На семи колёсах машина ещё лежит, на восьми стоит. */
-	private boolean isRaised() {
+	@Override
+	protected boolean isRaised() {
 		return wheelCount() == WHEELS_COUNT;
+	}
+
+	/** Сиденье 0 справа, 1 слева: там же водитель и в легковой. */
+	public static float seatX(int seat) {
+		return seat == 0 ? -SEAT_X : SEAT_X;
+	}
+
+	public static float seatZ(int seat) {
+		return SEAT_Z;
+	}
+
+	@Override
+	int seatsCount() {
+		return SEATS_COUNT;
+	}
+
+	@Override
+	Vec3 seatPlace(int seat) {
+		return new Vec3(seatX(seat), 0, seatZ(seat));
+	}
+
+	@Override
+	Vec3 riderEyes(int seat) {
+		return new Vec3(seatX(seat), RIDER_EYES + (isRaised() ? WHEELS_LIFT : 0), seatZ(seat) - 0.1);
+	}
+
+	@Override
+	Shape shape() {
+		return SHAPE;
+	}
+
+	@Override
+	float height() {
+		return (hasBody() ? BODY_HEIGHT : BOTTOM_HEIGHT) + (isRaised() ? WHEELS_LIFT : 0);
+	}
+
+	/** Платформа ниже кабины, но стрела над ней выше всего. */
+	@Override
+	double collisionHeight(double center) {
+		if (!hasBody() || center > 0) {
+			return height();
+		}
+		double lift = isRaised() ? WHEELS_LIFT : 0;
+		return lift + (hasBoom() ? BOOM_TO : center < 0 ? SECTIONS.get(0).height : BODY_HEIGHT);
+	}
+
+	@Override
+	boolean touches(AABB box) {
+		return boxes(hasBody(), isRaised()).stream().anyMatch(box::intersects);
+	}
+
+	@Override
+	String cannotDriveMessage() {
+		return "message.carworkbench.truck_cannot_drive";
 	}
 
 	@Override
@@ -228,7 +282,7 @@ public class TowTruckEntity extends Entity {
 		float yaw = getYRot() * Mth.DEG_TO_RAD;
 		double sin = Math.sin(yaw);
 		double cos = Math.cos(yaw);
-		// Дно ставят только по сторонам света: там рамки точные, без ошибок округления.
+		// Вдоль сторон света рамки точные, без ошибок округления.
 		if (Math.abs(sin) < 1.0E-3 || Math.abs(cos) < 1.0E-3) {
 			sin = Math.round(sin);
 			cos = Math.round(cos);
@@ -237,8 +291,10 @@ public class TowTruckEntity extends Entity {
 		double x = getX() - sin * middle;
 		double z = getZ() + cos * middle;
 		double halfLength = (front - back) / 2;
-		double halfX = halfLength * Math.abs(sin) + halfWidth * Math.abs(cos);
-		double halfZ = halfLength * Math.abs(cos) + halfWidth * Math.abs(sin);
+		// Повёрнутую часть рамка охватывает без самых углов, как у легковой.
+		double corners = 0.7 * Math.abs(sin * cos);
+		double halfX = halfLength * Math.abs(sin) + halfWidth * Math.abs(cos) - corners;
+		double halfZ = halfLength * Math.abs(cos) + halfWidth * Math.abs(sin) - corners;
 		return new AABB(x - halfX, getY() + bottom, z - halfZ, x + halfX, getY() + top, z + halfZ);
 	}
 
@@ -249,7 +305,7 @@ public class TowTruckEntity extends Entity {
 
 	private boolean hasRoom(boolean body, boolean raised) {
 		return boxes(body, raised).stream().map(box -> box.deflate(1.0E-4)).allMatch(box -> level().noCollision(this, box)
-				&& level().getEntities(this, box, entity -> entity instanceof LivingEntity && !entity.isSpectator()).isEmpty());
+				&& level().getEntities(this, box, entity -> entity instanceof LivingEntity && !entity.isSpectator() && !hasPassenger(entity)).isEmpty());
 	}
 
 	/** Стреле мешают только блоки: сквозь неё можно пройти. */
@@ -257,16 +313,29 @@ public class TowTruckEntity extends Entity {
 		return level().noCollision(this, boomBox(raised).deflate(1.0E-4));
 	}
 
-	/** Игра вызывает этот метод раньше interact и сообщает точку клика: она нужна колёсам и капоту. */
+	/** Игра вызывает этот метод раньше interact и сообщает точку клика: она нужна колёсам, сиденьям и капоту. */
 	@Override
 	public InteractionResult interactAt(Player player, Vec3 hit, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
+		if (stack.is(ModItems.FUEL_BUCKET.get())) {
+			return refuel(player, stack, hand);
+		}
 		if (stack.is(ModItems.TRUCK_WHEEL.get()) && hasChassis() && !isRaised()) {
 			return mountWheel(player, stack, hit);
 		}
+		if (stack.is(ModItems.SEAT.get()) && seatCount() < SEATS_COUNT) {
+			return mountNearest(player, stack, hit, SEATS, (1 << SEATS_COUNT) - 1, TowTruckEntity::seatX, TowTruckEntity::seatZ, SoundEvents.NETHERITE_BLOCK_PLACE);
+		}
 		EntityDataAccessor<Boolean> part = partFor(stack);
-		boolean mounting = part != null && !entityData.get(part);
-		if (mounting || !hasHood() || hit.yRot(getYRot() * Mth.DEG_TO_RAD).z < HOOD_FROM + 0.01) {
+		if (part != null && !entityData.get(part)) {
+			// В руке деталь, которой ещё нет: её поставит interact.
+			return InteractionResult.PASS;
+		}
+		int section = hasBody() ? sectionAt(player.getEyePosition(), position().add(hit)) : CAB;
+		if (section == CAB) {
+			return sit(player, hand, hit);
+		}
+		if (section != HOOD || !hasHood()) {
 			return InteractionResult.PASS;
 		}
 		if (!level().isClientSide) {
@@ -275,6 +344,26 @@ public class TowTruckEntity extends Entity {
 			playSound(open ? SoundEvents.IRON_TRAPDOOR_OPEN : SoundEvents.IRON_TRAPDOOR_CLOSE, 1, 1);
 		}
 		return InteractionResult.sidedSuccess(level().isClientSide);
+	}
+
+	/** Рамки повёрнутой машины шире её самой, поэтому продолжаем взгляд внутрь и смотрим, какая часть на пути первая. Мимо всех – -1. */
+	private int sectionAt(Vec3 eye, Vec3 hit) {
+		float yaw = getYRot() * Mth.DEG_TO_RAD;
+		Vec3 from = eye.subtract(position()).yRot(yaw);
+		Vec3 to = from.add(hit.subtract(eye).normalize().scale(12).yRot(yaw));
+		double lift = isRaised() ? WHEELS_LIFT : 0;
+		int nearest = -1;
+		double best = Double.POSITIVE_INFINITY;
+		for (int i = 0; i < SECTIONS.size(); i++) {
+			Section section = SECTIONS.get(i);
+			AABB box = new AABB(-WIDTH / 2, 0, section.back, WIDTH / 2, lift + section.height, section.front);
+			double distance = box.contains(from) ? 0 : box.clip(from, to).map(from::distanceTo).orElse(Double.POSITIVE_INFINITY);
+			if (distance < best) {
+				nearest = i;
+				best = distance;
+			}
+		}
+		return nearest;
 	}
 
 	/** Колесо встаёт на свободную ступицу, ближайшую к точке клика. Без ходовой части его не поставить. */
@@ -286,27 +375,13 @@ public class TowTruckEntity extends Entity {
 			return InteractionResult.FAIL;
 		}
 		if (!level().isClientSide) {
-			entityData.set(WHEELS, entityData.get(WHEELS) | 1 << nearestFreeHub(hit));
+			entityData.set(WHEELS, entityData.get(WHEELS) | 1 << nearest(hit, ALL_WHEELS & ~entityData.get(WHEELS), TowTruckEntity::wheelX, TowTruckEntity::wheelZ));
 			playSound(SoundEvents.NETHERITE_BLOCK_PLACE, 1, 1);
 			if (!player.getAbilities().instabuild) {
 				stack.shrink(1);
 			}
 		}
 		return InteractionResult.sidedSuccess(level().isClientSide);
-	}
-
-	private int nearestFreeHub(Vec3 hit) {
-		Vec3 point = hit.yRot(getYRot() * Mth.DEG_TO_RAD);
-		int nearest = -1;
-		double best = Double.POSITIVE_INFINITY;
-		for (int wheel = 0; wheel < WHEELS_COUNT; wheel++) {
-			double distance = Mth.square(point.x - wheelX(wheel)) + Mth.square(point.z - wheelZ(wheel));
-			if (!hasWheel(wheel) && distance < best) {
-				nearest = wheel;
-				best = distance;
-			}
-		}
-		return nearest;
 	}
 
 	@Override
@@ -347,6 +422,10 @@ public class TowTruckEntity extends Entity {
 		if (stack.is(ModItems.TRUCK_CHASSIS.get())) {
 			return HAS_CHASSIS;
 		}
+		// Руль, как и сиденья, ставится до кузова или после него: через дверь.
+		if (stack.is(ModItems.STEERING_WHEEL.get())) {
+			return HAS_STEERING_WHEEL;
+		}
 		// Закрытый капот не пускает двигатель: такой клик по капоту сначала откроет его.
 		if (stack.is(ModItems.TRUCK_ENGINE.get()) && (!hasHood() || isHoodOpen())) {
 			return HAS_ENGINE;
@@ -357,7 +436,7 @@ public class TowTruckEntity extends Entity {
 		return hasBody() && stack.is(ModItems.TRUCK_HOOD.get()) ? HAS_HOOD : null;
 	}
 
-	/** Удары снимают стрелу, капот, двигатель, кузов, колёса по одному, ходовую часть, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают стрелу, капот, двигатель, кузов, руль, сиденья и колёса по одному, ходовую часть, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -386,6 +465,12 @@ public class TowTruckEntity extends Entity {
 			} else if (hasBody()) {
 				entityData.set(HAS_BODY, false);
 				drop(drop, ModItems.TRUCK_BODY.get());
+			} else if (hasSteeringWheel()) {
+				entityData.set(HAS_STEERING_WHEEL, false);
+				drop(drop, ModItems.STEERING_WHEEL.get());
+			} else if (seatCount() > 0) {
+				removeLastSeat();
+				drop(drop, ModItems.SEAT.get());
 			} else if (wheelCount() > 0) {
 				entityData.set(WHEELS, entityData.get(WHEELS) & ~Integer.highestOneBit(entityData.get(WHEELS)));
 				drop(drop, ModItems.TRUCK_WHEEL.get());
@@ -414,36 +499,13 @@ public class TowTruckEntity extends Entity {
 		if (level().isClientSide) {
 			liftSwing.tick(isRaised(), tickCount <= 1);
 			hoodSwing.tick(isHoodOpen(), tickCount <= 1);
-			if (moveSteps > 0) {
-				setPos(position().add(moveTarget.subtract(position()).scale(1.0 / moveSteps)));
-				moveSteps--;
-			}
-			return;
-		}
-		// Ездить он пока не умеет, только падает, если под ним пропала земля.
-		setDeltaMovement(0, getDeltaMovement().y - 0.04, 0);
-		move(MoverType.SELF, getDeltaMovement());
-		if (onGround()) {
-			setDeltaMovement(Vec3.ZERO);
 		}
 	}
 
-	@Override
-	public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
-		setYRot(yRot);
-		moveTarget = new Vec3(x, y, z);
-		moveSteps = 3;
-	}
-
-	/** Собственные части не мешают падать. */
+	/** Собственные части не мешают двигаться. */
 	@Override
 	public boolean canCollideWith(Entity entity) {
 		return !(entity instanceof TowTruckPart part && part.getParent() == this) && super.canCollideWith(entity);
-	}
-
-	@Override
-	protected MovementEmission getMovementEmission() {
-		return MovementEmission.NONE;
 	}
 
 	/** Трубы, маячки и стрела выше рамки. */
@@ -459,23 +521,23 @@ public class TowTruckEntity extends Entity {
 
 	@Override
 	protected void readAdditionalSaveData(CompoundTag tag) {
+		super.readAdditionalSaveData(tag);
 		entityData.set(HAS_BODY, tag.getBoolean("Body"));
 		entityData.set(HAS_CHASSIS, tag.getBoolean("Chassis"));
 		entityData.set(WHEELS, tag.getInt("Wheels") & ALL_WHEELS);
 		entityData.set(HAS_BOOM, tag.getBoolean("Boom"));
 		entityData.set(HAS_HOOD, tag.getBoolean("Hood"));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
-		entityData.set(HAS_ENGINE, tag.getBoolean("Engine"));
 	}
 
 	@Override
 	protected void addAdditionalSaveData(CompoundTag tag) {
+		super.addAdditionalSaveData(tag);
 		tag.putBoolean("Body", hasBody());
 		tag.putBoolean("Chassis", hasChassis());
 		tag.putInt("Wheels", entityData.get(WHEELS));
 		tag.putBoolean("Boom", hasBoom());
 		tag.putBoolean("Hood", hasHood());
 		tag.putBoolean("HoodOpen", isHoodOpen());
-		tag.putBoolean("Engine", hasEngine());
 	}
 }

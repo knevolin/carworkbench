@@ -37,6 +37,7 @@
   "message.carworkbench.no_fuel": "В баке пусто: залейте ведро топлива",
   "message.carworkbench.tank_full": "Ведро не поместится: в баке уже %s%%",
   "message.carworkbench.no_engine_for_fuel": "Сначала поставьте двигатель",
+  "message.carworkbench.truck_cannot_drive": "Эвакуатор не поедет: нужны двигатель, руль и восемь колёс",
   "message.carworkbench.cannot_drive": "Машина не поедет: нужны двигатель, руль и четыре колеса",
   "message.carworkbench.no_room_for_body": "Не хватает места для кузова над дном"
 }
