@@ -1,7 +1,5 @@
 package com.kirill.carworkbench.menu;
 
-import com.kirill.carworkbench.block.ModBlocks;
-import com.kirill.carworkbench.recipe.CarCraftingRecipe;
 import com.kirill.carworkbench.recipe.ModRecipes;
 
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
@@ -20,57 +18,54 @@ import net.minecraft.world.level.Level;
 
 /** Содержимое окна верстака. Есть и на сервере, и на клиенте; решает всегда сервер. */
 public class CarWorkbenchMenu extends AbstractContainerMenu {
-	public static final int GRID_WIDTH = CarCraftingRecipe.MAX_WIDTH;
-	public static final int GRID_HEIGHT = CarCraftingRecipe.MAX_HEIGHT;
-
-	/** Размер окна и координаты ячеек. Те же числа записаны в tools/make_textures.py. */
-	public static final int IMAGE_WIDTH = 290;
-	public static final int IMAGE_HEIGHT = 184;
 	private static final int SLOT_SIZE = 18;
-	private static final int GRID_X = 8;
-	private static final int GRID_Y = 18;
-	private static final int RESULT_X = 261;
-	private static final int RESULT_Y = 45;
-	public static final int INVENTORY_X = 65;
-	public static final int INVENTORY_Y = 102;
-	private static final int HOTBAR_Y = 160;
+	/** Больше изменённых ячеек за один клик сервер не принимает и отключает игрока, см. ServerboundContainerClickPacket. */
+	public static final int MAX_CHANGED_SLOTS = 128;
 
 	public static final int RESULT_SLOT = 0;
 	public static final int GRID_START = 1;
-	public static final int GRID_END = GRID_START + GRID_WIDTH * GRID_HEIGHT;
-	public static final int INVENTORY_END = GRID_END + 27;
-	public static final int HOTBAR_END = INVENTORY_END + 9;
+	/** Границы для верстака 12x4. Для любого верстака их даёт layout(). */
+	public static final int GRID_END = WorkbenchLayout.SMALL.gridEnd();
+	public static final int INVENTORY_END = WorkbenchLayout.SMALL.inventoryEnd();
+	public static final int HOTBAR_END = WorkbenchLayout.SMALL.hotbarEnd();
 
-	private final CraftingContainer grid = new TransientCraftingContainer(this, GRID_WIDTH, GRID_HEIGHT);
+	private final WorkbenchLayout layout;
+	private final CraftingContainer grid;
 	private final ResultContainer result = new ResultContainer();
 	private final ContainerLevelAccess access;
 	private final Player player;
 	private boolean changingGrid;
 
 	/** Клиентская копия: содержимое придёт с сервера. */
-	public CarWorkbenchMenu(int id, Inventory inventory) {
-		this(id, inventory, ContainerLevelAccess.NULL);
+	CarWorkbenchMenu(WorkbenchLayout layout, int id, Inventory inventory) {
+		this(layout, id, inventory, ContainerLevelAccess.NULL);
 	}
 
-	public CarWorkbenchMenu(int id, Inventory inventory, ContainerLevelAccess access) {
-		super(ModMenus.CAR_WORKBENCH.get(), id);
+	public CarWorkbenchMenu(WorkbenchLayout layout, int id, Inventory inventory, ContainerLevelAccess access) {
+		super(layout.menuType(), id);
+		this.layout = layout;
+		this.grid = new TransientCraftingContainer(this, layout.gridWidth, layout.gridHeight);
 		this.access = access;
 		this.player = inventory.player;
 
-		addSlot(new CarResultSlot(this, player, grid, result, RESULT_X, RESULT_Y));
-		for (int row = 0; row < GRID_HEIGHT; row++) {
-			for (int column = 0; column < GRID_WIDTH; column++) {
-				addSlot(new Slot(grid, column + row * GRID_WIDTH, GRID_X + column * SLOT_SIZE, GRID_Y + row * SLOT_SIZE));
+		addSlot(new CarResultSlot(this, player, grid, result, layout.resultX, layout.resultY));
+		for (int row = 0; row < layout.gridHeight; row++) {
+			for (int column = 0; column < layout.gridWidth; column++) {
+				addSlot(new Slot(grid, column + row * layout.gridWidth, WorkbenchLayout.GRID_X + column * SLOT_SIZE, layout.gridY + row * SLOT_SIZE));
 			}
 		}
 		for (int row = 0; row < 3; row++) {
 			for (int column = 0; column < 9; column++) {
-				addSlot(new Slot(inventory, 9 + column + row * 9, INVENTORY_X + column * SLOT_SIZE, INVENTORY_Y + row * SLOT_SIZE));
+				addSlot(new Slot(inventory, 9 + column + row * 9, layout.inventoryX + column * SLOT_SIZE, layout.inventoryY + row * SLOT_SIZE));
 			}
 		}
 		for (int column = 0; column < 9; column++) {
-			addSlot(new Slot(inventory, column, INVENTORY_X + column * SLOT_SIZE, HOTBAR_Y));
+			addSlot(new Slot(inventory, column, layout.inventoryX + column * SLOT_SIZE, layout.hotbarY));
 		}
+	}
+
+	public WorkbenchLayout layout() {
+		return layout;
 	}
 
 	/** Вызывается при каждом изменении сетки. На клиенте access пустой, там результат приходит с сервера. */
@@ -115,13 +110,16 @@ public class CarWorkbenchMenu extends AbstractContainerMenu {
 		ItemStack stack = slot.getItem();
 		ItemStack before = stack.copy();
 
+		int gridEnd = layout.gridEnd();
+		int inventoryEnd = layout.inventoryEnd();
+		int hotbarEnd = layout.hotbarEnd();
 		boolean moved;
-		if (index < GRID_END) {
-			moved = moveItemStackTo(stack, GRID_END, HOTBAR_END, index == RESULT_SLOT);
-		} else if (index < INVENTORY_END) {
-			moved = moveItemStackTo(stack, GRID_START, GRID_END, false) || moveItemStackTo(stack, INVENTORY_END, HOTBAR_END, false);
+		if (index < gridEnd) {
+			moved = moveItemStackTo(stack, gridEnd, hotbarEnd, index == RESULT_SLOT);
+		} else if (index < inventoryEnd) {
+			moved = moveItemStackTo(stack, GRID_START, gridEnd, false) || moveItemStackTo(stack, inventoryEnd, hotbarEnd, false);
 		} else {
-			moved = moveItemStackTo(stack, GRID_START, GRID_END, false) || moveItemStackTo(stack, GRID_END, INVENTORY_END, false);
+			moved = moveItemStackTo(stack, GRID_START, gridEnd, false) || moveItemStackTo(stack, gridEnd, inventoryEnd, false);
 		}
 		if (!moved) {
 			return ItemStack.EMPTY;
@@ -161,6 +159,6 @@ public class CarWorkbenchMenu extends AbstractContainerMenu {
 
 	@Override
 	public boolean stillValid(Player player) {
-		return stillValid(access, player, ModBlocks.CAR_WORKBENCH.get());
+		return stillValid(access, player, layout.block());
 	}
 }

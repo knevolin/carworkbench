@@ -1,6 +1,7 @@
 {
   "itemGroup.carworkbench": "Car Workbench",
   "block.carworkbench.car_workbench": "Car Workbench",
+  "block.carworkbench.large_car_workbench": "Large Car Workbench",
   "item.carworkbench.wheel": "Wheel",
   "item.carworkbench.engine": "Engine",
   "item.carworkbench.steering_wheel": "Steering Wheel",

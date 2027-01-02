@@ -25,10 +25,10 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.Level;
 
-/** Рецепт с формой до 12x4 для автомобильного верстака. */
+/** Рецепт с формой до 20x8. Всё, что не больше 12x4, собирается на обоих верстаках, остальное – только на большом. */
 public class CarCraftingRecipe implements Recipe<CraftingContainer> {
-	public static final int MAX_WIDTH = 12;
-	public static final int MAX_HEIGHT = 4;
+	public static final int MAX_WIDTH = 20;
+	public static final int MAX_HEIGHT = 8;
 
 	private final ResourceLocation id;
 	private final int width;

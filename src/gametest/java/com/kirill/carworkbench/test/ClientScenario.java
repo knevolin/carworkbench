@@ -15,6 +15,7 @@ import com.kirill.carworkbench.client.CarWorkbenchScreen;
 import com.kirill.carworkbench.item.ModCreativeTabs;
 import com.kirill.carworkbench.item.ModItems;
 import com.kirill.carworkbench.menu.CarWorkbenchMenu;
+import com.kirill.carworkbench.menu.WorkbenchLayout;
 import com.kirill.carworkbench.recipe.ModRecipes;
 import com.mojang.logging.LogUtils;
 
@@ -48,6 +49,7 @@ import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
@@ -65,6 +67,8 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
+import org.lwjgl.PointerBuffer;
+import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 
 /** Сценарий для настоящего клиента: сам создаёт мир, проверяет мод и закрывает игру. Включается переменной CW_CLIENT_TEST при запуске runClient. */
@@ -99,10 +103,47 @@ public final class ClientScenario {
 		MC.execute(MC::stop);
 	}
 
+	/**
+	 * Настоящие мышь и клавиатура не должны вмешиваться: сценарий сам вызывает клики. Без рамки окно нельзя растянуть или закрыть случайно.
+	 * CW_WINDOW – номер места от 0 до 3 на самом большом мониторе, окна не перекрываются.
+	 */
+	private static void isolateWindow() {
+		long window = MC.getWindow().getWindow();
+		GLFW.glfwSetCursorPosCallback(window, null);
+		GLFW.glfwSetMouseButtonCallback(window, null);
+		GLFW.glfwSetScrollCallback(window, null);
+		GLFW.glfwSetKeyCallback(window, null);
+		GLFW.glfwSetCharModsCallback(window, null);
+		GLFW.glfwRestoreWindow(window);
+		GLFW.glfwSetWindowAttrib(window, GLFW.GLFW_RESIZABLE, GLFW.GLFW_FALSE);
+		GLFW.glfwSetWindowAttrib(window, GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE);
+		GLFW.glfwSetWindowSize(window, 854, 480);
+		String place = System.getenv("CW_WINDOW");
+		PointerBuffer monitors = GLFW.glfwGetMonitors();
+		if (place != null && monitors != null) {
+			int cell = Integer.parseInt(place);
+			int[] x = new int[1];
+			int[] y = new int[1];
+			long largest = 0;
+			int width = -1;
+			for (int i = 0; i < monitors.limit(); i++) {
+				// Физическая ширина в миллиметрах: разрешение у экранов бывает одинаковым.
+				GLFW.glfwGetMonitorPhysicalSize(monitors.get(i), x, y);
+				if (x[0] > width) {
+					width = x[0];
+					largest = monitors.get(i);
+				}
+			}
+			GLFW.glfwGetMonitorPos(largest, x, y);
+			GLFW.glfwSetWindowPos(window, x[0] + 40 + cell % 2 * 940, y[0] + 20 + cell / 2 * 500);
+		}
+	}
+
 	private static void run() throws Exception {
 		waitFor(() -> MC.getOverlay() == null && MC.screen != null, 60);
 		onClient(() -> {
 			MC.options.pauseOnLostFocus = false;
+			isolateWindow();
 			return null;
 		});
 		if (System.getProperty("cw.clientTest").equals("server")) {
@@ -127,6 +168,7 @@ public final class ClientScenario {
 			block(pos);
 			creativeTab();
 			vanillaCrafting(pos);
+			largeWorkbenchCrafting(pos);
 			command("setblock " + at(pos) + " carworkbench:car_workbench");
 			// Раскладка со снимка экрана пользователя, один в один.
 			bigPart("car-bottom-craft.png", ModItems.CAR_BOTTOM.get(), " I  IIII  I " + " IIIIIIIIII " + " IIIIIIIIII " + " I  IIII  I ");
@@ -157,6 +199,7 @@ public final class ClientScenario {
 		}
 		if (parts.contains("1") || parts.contains("window")) {
 			window(pos);
+			largeWindow(pos);
 			wheel(pos);
 			russian(pos);
 			reopenWorld(id, pos);
@@ -439,7 +482,8 @@ public final class ClientScenario {
 		command("fill " + at(pool) + " " + at(pool.offset(1, 0, 1)) + " water");
 		command("item replace entity @s weapon.mainhand with charcoal 4");
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", pool.getX() + 1.0, center.y, pool.getZ() - 1.3));
-		waitFor(() -> MC.player.getMainHandItem().is(Items.CHARCOAL), 15);
+		// Прицеливаться можно только на месте: иначе сервер бросит первый уголь по старому направлению, мимо воды.
+		waitFor(() -> MC.player.getMainHandItem().is(Items.CHARCOAL) && MC.player.position().distanceTo(new Vec3(pool.getX() + 1.0, center.y, pool.getZ() - 1.3)) < 0.1, 15);
 		look(new Vec3(pool.getX() + 1, pool.getY() + 0.8, pool.getZ() + 1));
 		for (int thrown = 1; thrown <= 4; thrown++) {
 			int left = 4 - thrown;
@@ -590,6 +634,115 @@ public final class ClientScenario {
 		check(onServer(s -> player(s).getInventory().countItem(ModItems.CAR_WORKBENCH.get())) == 1, "vanilla table must craft the workbench");
 		check(onServer(s -> player(s).getInventory().countItem(Items.IRON_INGOT)) == 0, "iron must be spent");
 		closeScreen();
+	}
+
+	/** Крафт большого верстака по раскладке со снимка экрана пользователя. */
+	private static void largeWorkbenchCrafting(BlockPos pos) throws Exception {
+		command("clear @s");
+		command("setblock " + at(pos) + " crafting_table");
+		List<String> items = List.of("iron_ingot 5", "redstone 2", "crafting_table 1", "black_dye 1");
+		for (int i = 0; i < items.size(); i++) {
+			command("item replace entity @s hotbar." + i + " with " + items.get(i));
+		}
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CraftingScreen, 5);
+		int[][] cells = {{1, 2, 3, 7, 9}, {4, 6}, {5}, {8}};
+		for (int i = 0; i < cells.length; i++) {
+			click(37 + i, 0);
+			for (int cell : cells[i]) {
+				click(cell, 1);
+			}
+		}
+		waitFor(() -> MC.player.containerMenu.getSlot(0).getItem().is(ModItems.LARGE_CAR_WORKBENCH.get()), 5);
+		screenshot("large-workbench-craft.png");
+		shiftClick(0);
+		sleepTicks(10);
+		check(onServer(s -> player(s).getInventory().countItem(ModItems.LARGE_CAR_WORKBENCH.get())) == 1 && has(0, 0), "large workbench must cost everything");
+		closeScreen();
+		command("clear @s");
+	}
+
+	/** Большой верстак на экране 320x240: масштаб уменьшается, клики попадают в ячейки, после закрытия масштаб прежний. */
+	private static void largeWindow(BlockPos pos) throws Exception {
+		command("clear @s");
+		command("setblock " + at(pos) + " carworkbench:large_car_workbench");
+		command("item replace entity @s hotbar.0 with iron_ingot 64");
+		command("item replace entity @s inventory.0 with redstone 5");
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
+		checkFits();
+		// Изменение размера окна игры при открытом верстаке.
+		onClient(() -> {
+			MC.resizeDisplay();
+			return null;
+		});
+		checkFits();
+		WorkbenchLayout layout = WorkbenchLayout.LARGE;
+		int hotbar = layout.inventoryEnd();
+		click(hotbar, 0);
+		for (int cell : new int[] {1, 20, 141}) {
+			click(cell, 1);
+		}
+		click(160, 0);
+		shiftClick(layout.gridEnd());
+		sleepTicks(10);
+		String grid = onServer(s -> IntStream.range(1, layout.gridEnd()).filter(slot -> player(s).containerMenu.getSlot(slot).hasItem())
+				.mapToObj(slot -> slot + "=" + player(s).containerMenu.getSlot(slot).getItem()).collect(Collectors.joining(" ")));
+		check(grid.equals("1=1 iron_ingot 2=5 redstone 20=1 iron_ingot 141=1 iron_ingot 160=61 iron_ingot"), "clicks must hit the right cells, got " + grid);
+		screenshot("large-window.png");
+		closeScreen();
+		sleepTicks(10);
+		check(has(64, 5), "closing must return everything");
+		check(onClient(() -> MC.getWindow().getGuiScale() == 2 && MC.getWindow().getGuiScaledWidth() == 320), "gui scale must be restored");
+
+		// Творческий режим: стопку протягивают по всей сетке, заполняется не больше 128 ячеек.
+		command("gamemode creative");
+		command("clear @s");
+		sleepTicks(10);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
+		onServer(s -> {
+			player(s).containerMenu.setCarried(new ItemStack(Items.DIRT));
+			return null;
+		});
+		waitFor(() -> MC.player.containerMenu.getCarried().is(Items.DIRT), 5);
+		onClient(() -> {
+			CarWorkbenchScreen screen = (CarWorkbenchScreen) MC.screen;
+			for (int i = 1; i < layout.gridEnd(); i++) {
+				Slot slot = screen.getMenu().getSlot(i);
+				double x = screen.getGuiLeft() + slot.x + 8;
+				double y = screen.getGuiTop() + slot.y + 8;
+				if (i == 1) {
+					screen.mouseClicked(x, y, 2);
+				}
+				screen.mouseDragged(x, y, 2, 1, 0);
+				if (i == layout.gridEnd() - 1) {
+					screen.mouseReleased(x, y, 2);
+				}
+			}
+			return null;
+		});
+		sleepTicks(10);
+		long filled = onServer(s -> IntStream.range(1, layout.gridEnd()).filter(slot -> player(s).containerMenu.getSlot(slot).hasItem()).count());
+		check(filled == CarWorkbenchMenu.MAX_CHANGED_SLOTS, "dragging must fill 128 cells, got " + filled);
+		closeScreen();
+		command("clear @s");
+		command("kill @e[type=item]");
+		command("gamemode survival");
+		command("item replace entity @s hotbar.0 with iron_ingot 64");
+		command("item replace entity @s hotbar.1 with redstone 5");
+		sleepTicks(10);
+	}
+
+	private static void checkFits() throws Exception {
+		onClient(() -> {
+			CarWorkbenchScreen screen = (CarWorkbenchScreen) MC.screen;
+			LOGGER.info("CW large screen {}x{}, scale {}, window at {},{}", screen.width, screen.height, MC.getWindow().getGuiScale(), screen.getGuiLeft(), screen.getGuiTop());
+			check(screen.getGuiLeft() >= 0 && screen.getGuiTop() >= 0 && screen.width >= screen.getXSize() && screen.height >= screen.getYSize(), "large window must fit the screen");
+			return null;
+		});
 	}
 
 	/** Окно на самом маленьком экране 320x240 и настоящие клики мышью по координатам. */
@@ -776,6 +929,24 @@ public final class ClientScenario {
 		sleepTicks(5);
 		craftThreeWheels("server-wheel.png");
 		closeScreen();
+
+		// Большой верстак: ServerSmokeTest при открытии кладёт по 2 слитка золота во все 160 ячеек. Лишние изменения за один клик сервер не простил бы.
+		onClient(() -> {
+			target = Vec3.atCenterOf(BlockPos.findClosestMatch(MC.player.blockPosition(), 3, 3, at -> MC.level.getBlockState(at).is(ModBlocks.LARGE_CAR_WORKBENCH.get())).orElseThrow());
+			return null;
+		});
+		sleepTicks(10);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen screen && screen.getMenu().layout() == WorkbenchLayout.LARGE, 10);
+		waitFor(() -> MC.player.containerMenu.getSlot(0).getItem().is(Items.SPONGE), 10);
+		screenshot("server-large.png");
+		click(CarWorkbenchMenu.RESULT_SLOT, 0);
+		waitFor(() -> MC.player.containerMenu.getSlot(160).getItem().getCount() == 1 && MC.player.containerMenu.getSlot(0).getItem().is(Items.SPONGE), 10);
+		click(WorkbenchLayout.LARGE.inventoryEnd() + 8, 0);
+		shiftClick(CarWorkbenchMenu.RESULT_SLOT);
+		waitFor(() -> MC.level != null && MC.player.getInventory().countItem(Items.SPONGE) == 2
+				&& IntStream.range(0, WorkbenchLayout.LARGE.gridEnd()).noneMatch(slot -> MC.player.containerMenu.getSlot(slot).hasItem()), 10);
+		closeScreen();
 		sleepTicks(10);
 		leaveWorld();
 	}
@@ -792,6 +963,14 @@ public final class ClientScenario {
 		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Заднее стекло, Переднее боковое стекло, Заднее боковое стекло, Оси с валом, Железный брус, Дно машины, Ведро топлива"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
+		check(onClient(() -> ModItems.LARGE_CAR_WORKBENCH.get().getDescription().getString()).equals("Большой автомобильный верстак"), "russian large workbench name");
+		command("setblock " + at(pos) + " carworkbench:large_car_workbench");
+		sleepTicks(20);
+		press(MC.options.keyUse);
+		waitFor(() -> MC.screen instanceof CarWorkbenchScreen, 5);
+		sleepTicks(5);
+		screenshot("large-window-ru.png");
+		closeScreen();
 		command("setblock " + at(pos) + " carworkbench:car_workbench");
 		sleepTicks(20);
 		press(MC.options.keyUse);

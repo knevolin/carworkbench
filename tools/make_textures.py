@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent / "src/main/resources/assets/carworkbench/textures"
 STEEL, LIGHT, DARK, EDGE = (128, 134, 142), (170, 176, 184), (88, 93, 101), (58, 62, 69)
 RED, RED_DARK, YELLOW, BLACK = (178, 44, 38), (128, 28, 26), (226, 178, 44), (34, 34, 38)
+BLUE, BLUE_DARK = (44, 92, 178), (26, 58, 124)
 
 
 def plate(seed):
@@ -32,34 +33,36 @@ def save(img, name):
     img.save(path)
 
 
-def top():
+def top(name="car_workbench", accent=None):
     img, d = plate(1)
+    if accent:
+        d.rectangle((2, 2, 13, 13), outline=accent)
     # Колесо в центре.
     d.ellipse((4, 4, 11, 11), fill=BLACK)
     d.ellipse((6, 6, 9, 9), fill=LIGHT)
     d.point([(7, 7), (8, 8)], fill=EDGE)
     for x, y in ((2, 2), (13, 2), (2, 13), (13, 13)):
         d.point((x, y), fill=EDGE)
-    save(img, "block/car_workbench_top")
+    save(img, f"block/{name}_top")
 
 
-def side():
+def side(name="car_workbench", box=RED, box_dark=RED_DARK):
     img, d = plate(2)
-    # Жёлто-чёрная кромка и красный ящик для инструментов.
+    # Жёлто-чёрная кромка и красный ящик для инструментов, у большого верстака синий.
     for x in range(1, 15):
         for y in (2, 3):
             d.point((x, y), fill=YELLOW if (x + y) // 2 % 2 else BLACK)
-    d.rectangle((3, 6, 12, 12), fill=RED, outline=RED_DARK)
-    d.line((3, 9, 12, 9), fill=RED_DARK)
+    d.rectangle((3, 6, 12, 12), fill=box, outline=box_dark)
+    d.line((3, 9, 12, 9), fill=box_dark)
     d.line((6, 7, 9, 7), fill=LIGHT)
     d.line((6, 11, 9, 11), fill=LIGHT)
-    save(img, "block/car_workbench_side")
+    save(img, f"block/{name}_side")
 
 
-def bottom():
+def bottom(name="car_workbench"):
     img, d = plate(3)
     d.rectangle((4, 4, 11, 11), outline=DARK)
-    save(img, "block/car_workbench_bottom")
+    save(img, f"block/{name}_bottom")
 
 
 def wheel():
@@ -323,9 +326,8 @@ def slot(d, x, y, size=18):
     d.line((x + e, y + 1, x + e, y + e), fill=(255, 255, 255))
 
 
-def gui():
-    """Окно верстака. Размеры и координаты те же, что в CarWorkbenchMenu."""
-    w, h = 290, 184
+def window(w, h, columns, rows, grid_y, inventory_x, inventory_y, hotbar_y):
+    """Окно с ячейками. Размеры и координаты те же, что в WorkbenchLayout, но углы ячеек на 1 левее и выше."""
     img = Image.new("RGBA", (512, 256))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, w - 1, h - 1), 3, fill=(198, 198, 198), outline=(0, 0, 0))
@@ -333,14 +335,19 @@ def gui():
     d.rectangle((1, 2, 2, h - 4), fill=(255, 255, 255))
     d.rectangle((3, h - 3, w - 3, h - 2), fill=(85, 85, 85))
     d.rectangle((w - 3, 3, w - 2, h - 3), fill=(85, 85, 85))
-    for row in range(4):
-        for column in range(12):
-            slot(d, 7 + column * 18, 17 + row * 18)
+    for row in range(rows):
+        for column in range(columns):
+            slot(d, 7 + column * 18, grid_y + row * 18)
     for row in range(3):
         for column in range(9):
-            slot(d, 64 + column * 18, 101 + row * 18)
+            slot(d, inventory_x + column * 18, inventory_y + row * 18)
     for column in range(9):
-        slot(d, 64 + column * 18, 159)
+        slot(d, inventory_x + column * 18, hotbar_y)
+    return img, d
+
+
+def gui():
+    img, d = window(290, 184, 12, 4, 17, 64, 101, 159)
     slot(d, 256, 40, 26)
     # Стрелка между сеткой и результатом.
     d.rectangle((228, 51, 242, 54), fill=(139, 139, 139))
@@ -349,8 +356,19 @@ def gui():
     save(img, "gui/car_workbench")
 
 
+def large_gui():
+    img, d = window(376, 240, 20, 8, 14, 107, 162, 219)
+    slot(d, 310, 189, 26)
+    # Стрелка вниз от сетки к результату.
+    d.rectangle((321, 164, 324, 175), fill=(139, 139, 139))
+    for i in range(8):
+        d.line((315 + i, 176 + i, 330 - i, 176 + i), fill=(139, 139, 139))
+    save(img, "gui/large_car_workbench")
+
+
 if __name__ == "__main__":
     gui()
+    large_gui()
     wheel()
     for part in (engine, steering_wheel, seat, iron_beam, fuel_bucket):
         item(part.__name__, part)
@@ -362,3 +380,6 @@ if __name__ == "__main__":
     top()
     side()
     bottom()
+    top("large_car_workbench", BLUE)
+    side("large_car_workbench", BLUE, BLUE_DARK)
+    bottom("large_car_workbench")

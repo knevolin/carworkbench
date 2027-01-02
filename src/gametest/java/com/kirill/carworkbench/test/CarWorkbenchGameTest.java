@@ -1,6 +1,7 @@
 package com.kirill.carworkbench.test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,7 @@ import com.kirill.carworkbench.entity.CarEntity;
 import com.kirill.carworkbench.entity.ModEntities;
 import com.kirill.carworkbench.item.ModItems;
 import com.kirill.carworkbench.menu.CarWorkbenchMenu;
+import com.kirill.carworkbench.menu.WorkbenchLayout;
 import com.kirill.carworkbench.recipe.CarCraftingRecipe;
 import com.kirill.carworkbench.recipe.ModRecipes;
 import com.mojang.authlib.GameProfile;
@@ -85,20 +87,34 @@ public final class CarWorkbenchGameTest {
 	public static void workbenchRecipe(GameTestHelper helper) {
 		helper.assertTrue(craft(helper, true).is(ModItems.CAR_WORKBENCH.get()), "8 iron ingots around a crafting table must give the workbench");
 		helper.assertTrue(craft(helper, false).isEmpty(), "7 iron ingots must give nothing");
+		// Раскладка большого верстака со снимка экрана пользователя.
+		Item[] large = {Items.IRON_INGOT, Items.IRON_INGOT, Items.IRON_INGOT, Items.REDSTONE, Items.CRAFTING_TABLE, Items.REDSTONE, Items.IRON_INGOT, Items.BLACK_DYE, Items.IRON_INGOT};
+		ItemStack crafted = craft(helper, large);
+		helper.assertTrue(crafted.is(ModItems.LARGE_CAR_WORKBENCH.get()) && crafted.getCount() == 1, "must give the large workbench, got " + crafted);
+		for (int slot = 0; slot < 9; slot++) {
+			Item[] broken = large.clone();
+			broken[slot] = Items.AIR;
+			helper.assertTrue(craft(helper, broken).isEmpty(), "missing item " + slot + " must give nothing");
+		}
 		helper.succeed();
 	}
 
 	@GameTest(template = "empty")
 	public static void workbenchDrops(GameTestHelper helper) {
+		workbenchDrops(helper, ModBlocks.CAR_WORKBENCH.get());
+		workbenchDrops(helper, ModBlocks.LARGE_CAR_WORKBENCH.get());
+		helper.succeed();
+	}
+
+	private static void workbenchDrops(GameTestHelper helper, Block block) {
 		BlockPos pos = helper.absolutePos(new BlockPos(1, 2, 1));
-		BlockState state = ModBlocks.CAR_WORKBENCH.get().defaultBlockState();
+		BlockState state = block.defaultBlockState();
 		Player player = helper.makeMockSurvivalPlayer();
 		List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), pos, null, player, new ItemStack(Items.WOODEN_PICKAXE));
-		helper.assertTrue(drops.size() == 1 && drops.get(0).is(ModItems.CAR_WORKBENCH.get()) && drops.get(0).getCount() == 1, "must drop itself, got " + drops);
+		helper.assertTrue(drops.size() == 1 && drops.get(0).is(block.asItem()) && drops.get(0).getCount() == 1, "must drop itself, got " + drops);
 		helper.assertFalse(player.hasCorrectToolForDrops(state), "bare hand must not harvest");
 		player.getInventory().setItem(player.getInventory().selected, new ItemStack(Items.WOODEN_PICKAXE));
 		helper.assertTrue(player.hasCorrectToolForDrops(state), "any pickaxe must harvest");
-		helper.succeed();
 	}
 
 	@GameTest(template = "empty")
@@ -151,6 +167,72 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Большой верстак 20x8: все рецепты маленького в углах и в середине сетки, расход, Shift-клик, возврат предметов. */
+	@GameTest(template = "empty")
+	public static void largeWorkbenchWorks(GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		CarWorkbenchMenu menu = open(helper, player, ModBlocks.LARGE_CAR_WORKBENCH.get());
+		int end = menu.layout().gridEnd();
+		helper.assertTrue(menu.layout() == WorkbenchLayout.LARGE && end == 161 && menu.slots.size() == 197, "grid must be 20x8, got " + menu.slots.size() + " slots");
+
+		int recipes = 0;
+		for (CarCraftingRecipe recipe : helper.getLevel().getRecipeManager().getAllRecipesFor(ModRecipes.CAR_CRAFTING.get())) {
+			if (recipe.getId().getPath().startsWith("test_")) {
+				continue;
+			}
+			recipes++;
+			Item part = recipe.getResultItem(helper.getLevel().registryAccess()).getItem();
+			int right = 20 - recipe.getWidth();
+			int bottom = 8 - recipe.getHeight();
+			for (int[] place : new int[][] {{0, 0}, {right, 0}, {0, bottom}, {right, bottom}, {right / 2, bottom / 2}}) {
+				for (int i = 0; i < recipe.getIngredients().size(); i++) {
+					Ingredient ingredient = recipe.getIngredients().get(i);
+					if (!ingredient.isEmpty()) {
+						menu.getSlot(CarWorkbenchMenu.GRID_START + place[0] + i % recipe.getWidth() + (place[1] + i / recipe.getWidth()) * 20).set(ingredient.getItems()[0].copy());
+					}
+				}
+				String where = recipe.getId() + " at " + place[0] + "," + place[1];
+				helper.assertTrue(result(menu).is(part), where + " must give " + part + ", got " + result(menu));
+				player.getInventory().clearContent();
+				menu.clicked(CarWorkbenchMenu.RESULT_SLOT, 0, ClickType.QUICK_MOVE, player);
+				helper.assertTrue(gridCount(menu) == 0 && player.getInventory().countItem(part) == 1, where + " must spend everything");
+			}
+		}
+		helper.assertTrue(recipes >= 17, "all recipes must be checked, got " + recipes);
+
+		// Рецепт на всю сетку: 160 ячеек.
+		player.getInventory().clearContent();
+		fill(menu, CarWorkbenchMenu.GRID_START, end, new ItemStack(Items.GOLD_INGOT, 3));
+		helper.assertTrue(result(menu).is(Items.SPONGE), "full grid must craft");
+		menu.clicked(CarWorkbenchMenu.RESULT_SLOT, 0, ClickType.PICKUP, player);
+		helper.assertTrue(gridCount(menu) == 320 && menu.getCarried().is(Items.SPONGE), "one click must spend one item from each cell");
+		menu.setCarried(ItemStack.EMPTY);
+		menu.getSlot(end - 1).set(ItemStack.EMPTY);
+		helper.assertTrue(result(menu).isEmpty(), "one missing item must cancel the result");
+		menu.getSlot(end - 1).set(new ItemStack(Items.GOLD_INGOT, 2));
+		menu.clicked(CarWorkbenchMenu.RESULT_SLOT, 0, ClickType.QUICK_MOVE, player);
+		helper.assertTrue(gridCount(menu) == 0 && player.getInventory().countItem(Items.SPONGE) == 2, "shift-click must craft all the rest");
+
+		// Shift-клик из хотбара в сетку и обратно, затем закрытие с полной сеткой.
+		player.getInventory().clearContent();
+		player.getInventory().setItem(8, new ItemStack(Items.IRON_INGOT, 64));
+		menu.clicked(menu.layout().hotbarEnd() - 1, 0, ClickType.QUICK_MOVE, player);
+		helper.assertTrue(gridCount(menu) == 64 && player.getInventory().isEmpty(), "shift-click must fill the grid");
+		menu.clicked(CarWorkbenchMenu.GRID_START, 0, ClickType.QUICK_MOVE, player);
+		helper.assertTrue(gridCount(menu) == 0 && total(player) == 64, "shift-click must return the stack");
+		player.getInventory().clearContent();
+		fill(menu, CarWorkbenchMenu.GRID_START, end, new ItemStack(Items.DIRT, 20));
+		helper.assertTrue(menu.stillValid(player), "window must be valid next to the large block");
+		player.closeContainer();
+		helper.assertTrue(total(player) == 36 * 64 && dropped(player) == 160 * 20 - 36 * 64, "closing must return or drop everything, got " + total(player) + " and " + dropped(player));
+		drops(player).forEach(ItemEntity::discard);
+
+		menu = open(helper, player, ModBlocks.LARGE_CAR_WORKBENCH.get());
+		helper.setBlock(WORKBENCH, ModBlocks.CAR_WORKBENCH.get());
+		helper.assertFalse(menu.stillValid(player), "window must close when the block is replaced");
+		finish(helper, player);
+	}
+
 	@GameTest(template = "empty")
 	public static void windowClosesWithoutBlock(GameTestHelper helper) {
 		ServerPlayer player = player(helper);
@@ -167,6 +249,15 @@ public final class CarWorkbenchGameTest {
 	/** Случайные клики всех видов не должны менять общее число предметов. */
 	@GameTest(template = "empty")
 	public static void randomClicksKeepItems(GameTestHelper helper) {
+		randomClicksKeepItems(helper, ModBlocks.CAR_WORKBENCH.get());
+	}
+
+	@GameTest(template = "empty")
+	public static void randomClicksKeepItemsInLargeWorkbench(GameTestHelper helper) {
+		randomClicksKeepItems(helper, ModBlocks.LARGE_CAR_WORKBENCH.get());
+	}
+
+	private static void randomClicksKeepItems(GameTestHelper helper, Block block) {
 		RandomSource random = RandomSource.create(20261228L);
 		ItemStack[] samples = {new ItemStack(Items.IRON_INGOT, 64), new ItemStack(Items.DIRT, 33), new ItemStack(Items.ENDER_PEARL, 16),
 				new ItemStack(Items.IRON_SWORD), new ItemStack(Items.WATER_BUCKET), new ItemStack(Items.IRON_INGOT, 5)};
@@ -181,7 +272,7 @@ public final class CarWorkbenchGameTest {
 				}
 			}
 			Map<Item, Integer> before = ironPartsAsIron(contents(player, null));
-			CarWorkbenchMenu menu = open(helper, player);
+			CarWorkbenchMenu menu = open(helper, player, block);
 
 			for (int click = 0; click < 300; click++) {
 				randomClick(menu, player, random);
@@ -197,7 +288,8 @@ public final class CarWorkbenchGameTest {
 	}
 
 	private static void randomClick(CarWorkbenchMenu menu, ServerPlayer player, RandomSource random) {
-		int slot = random.nextInt(CarWorkbenchMenu.HOTBAR_END);
+		int slots = menu.layout().hotbarEnd();
+		int slot = random.nextInt(slots);
 		switch (random.nextInt(6)) {
 			case 0, 1 -> menu.clicked(slot, random.nextInt(2), ClickType.PICKUP, player);
 			case 2 -> menu.clicked(slot, 0, ClickType.QUICK_MOVE, player);
@@ -208,7 +300,7 @@ public final class CarWorkbenchGameTest {
 				int button = random.nextInt(2);
 				menu.clicked(-999, AbstractContainerMenu.getQuickcraftMask(0, button), ClickType.QUICK_CRAFT, player);
 				for (int i = 0; i < 5; i++) {
-					menu.clicked(random.nextInt(CarWorkbenchMenu.HOTBAR_END), AbstractContainerMenu.getQuickcraftMask(1, button), ClickType.QUICK_CRAFT, player);
+					menu.clicked(random.nextInt(slots), AbstractContainerMenu.getQuickcraftMask(1, button), ClickType.QUICK_CRAFT, player);
 				}
 				menu.clicked(-999, AbstractContainerMenu.getQuickcraftMask(2, button), ClickType.QUICK_CRAFT, player);
 			}
@@ -323,18 +415,23 @@ public final class CarWorkbenchGameTest {
 
 	@GameTest(template = "empty")
 	public static void recipeFormat(GameTestHelper helper) {
-		String row = "X".repeat(12);
-		CarCraftingRecipe full = parse(row, row, row, row);
-		helper.assertTrue(full.getWidth() == 12 && full.getHeight() == 4, "12x4 must be allowed");
-		TransientCraftingContainer grid = new TransientCraftingContainer(new NoMenu(), 12, 4);
-		for (int cell = 0; cell < 48; cell++) {
+		String row = "X".repeat(20);
+		CarCraftingRecipe full = parse(row, row, row, row, row, row, row, row);
+		helper.assertTrue(full.getWidth() == 20 && full.getHeight() == 8, "20x8 must be allowed");
+		TransientCraftingContainer grid = new TransientCraftingContainer(new NoMenu(), 20, 8);
+		for (int cell = 0; cell < 160; cell++) {
 			helper.assertFalse(full.matches(grid, helper.getLevel()), "incomplete grid must not match");
 			grid.setItem(cell, new ItemStack(Items.IRON_INGOT));
 		}
 		helper.assertTrue(full.matches(grid, helper.getLevel()), "full grid must match");
+		TransientCraftingContainer small = new TransientCraftingContainer(new NoMenu(), 12, 4);
+		for (int cell = 0; cell < 48; cell++) {
+			small.setItem(cell, new ItemStack(Items.IRON_INGOT));
+		}
+		helper.assertFalse(full.matches(small, helper.getLevel()), "20x8 recipe must not fit the small workbench");
 		CarCraftingRecipe trimmed = parse("   ", " X ", "   ");
 		helper.assertTrue(trimmed.getWidth() == 1 && trimmed.getHeight() == 1, "empty borders must be trimmed");
-		for (String[] bad : new String[][] {{row + "X"}, {"X", "X", "X", "X", "X"}, {"XX", "X"}, {"XY"}, {"  "}, {}}) {
+		for (String[] bad : new String[][] {{row + "X"}, {"X", "X", "X", "X", "X", "X", "X", "X", "X"}, {"XX", "X"}, {"XY"}, {"  "}, {}}) {
 			boolean rejected = false;
 			try {
 				parse(bad);
@@ -1777,11 +1874,11 @@ public final class CarWorkbenchGameTest {
 	}
 
 	private static void clearGrid(CarWorkbenchMenu menu) {
-		fill(menu, CarWorkbenchMenu.GRID_START, CarWorkbenchMenu.GRID_END, ItemStack.EMPTY);
+		fill(menu, CarWorkbenchMenu.GRID_START, menu.layout().gridEnd(), ItemStack.EMPTY);
 	}
 
 	private static int gridCount(CarWorkbenchMenu menu) {
-		return count(menu, CarWorkbenchMenu.GRID_START, CarWorkbenchMenu.GRID_END);
+		return count(menu, CarWorkbenchMenu.GRID_START, menu.layout().gridEnd());
 	}
 
 	private static ItemStack result(CarWorkbenchMenu menu) {
@@ -1819,7 +1916,11 @@ public final class CarWorkbenchGameTest {
 
 	/** Открывает окно так же, как правый клик по блоку. */
 	private static CarWorkbenchMenu open(GameTestHelper helper, ServerPlayer player) {
-		helper.setBlock(WORKBENCH, ModBlocks.CAR_WORKBENCH.get());
+		return open(helper, player, ModBlocks.CAR_WORKBENCH.get());
+	}
+
+	private static CarWorkbenchMenu open(GameTestHelper helper, ServerPlayer player, Block block) {
+		helper.setBlock(WORKBENCH, block);
 		BlockPos pos = helper.absolutePos(WORKBENCH);
 		player.moveTo(pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5);
 		helper.getBlockState(WORKBENCH).use(helper.getLevel(), player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
@@ -1857,7 +1958,7 @@ public final class CarWorkbenchGameTest {
 		}
 		if (menu != null) {
 			stacks.add(menu.getCarried());
-			IntStream.range(CarWorkbenchMenu.GRID_START, CarWorkbenchMenu.GRID_END).forEach(slot -> stacks.add(menu.getSlot(slot).getItem()));
+			IntStream.range(CarWorkbenchMenu.GRID_START, menu.layout().gridEnd()).forEach(slot -> stacks.add(menu.getSlot(slot).getItem()));
 		}
 		stacks.stream().filter(stack -> !stack.isEmpty()).forEach(stack -> result.merge(stack.getItem(), stack.getCount(), Integer::sum));
 		return result;
@@ -1873,12 +1974,19 @@ public final class CarWorkbenchGameTest {
 
 	/** Настоящий поиск рецепта обычного верстака. */
 	private static ItemStack craft(GameTestHelper helper, boolean full) {
+		Item[] items = new Item[9];
+		Arrays.fill(items, Items.IRON_INGOT);
+		items[4] = Items.CRAFTING_TABLE;
+		if (!full) {
+			items[8] = Items.AIR;
+		}
+		return craft(helper, items);
+	}
+
+	private static ItemStack craft(GameTestHelper helper, Item... items) {
 		TransientCraftingContainer grid = new TransientCraftingContainer(new NoMenu(), 3, 3);
 		for (int slot = 0; slot < 9; slot++) {
-			grid.setItem(slot, new ItemStack(slot == 4 ? Items.CRAFTING_TABLE : Items.IRON_INGOT));
-		}
-		if (!full) {
-			grid.setItem(8, ItemStack.EMPTY);
+			grid.setItem(slot, new ItemStack(items[slot]));
 		}
 		return helper.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, helper.getLevel())
 				.map(recipe -> recipe.assemble(grid, helper.getLevel().registryAccess())).orElse(ItemStack.EMPTY);

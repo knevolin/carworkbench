@@ -1,6 +1,7 @@
 {
   "itemGroup.carworkbench": "Автомобильный верстак",
   "block.carworkbench.car_workbench": "Автомобильный верстак",
+  "block.carworkbench.large_car_workbench": "Большой автомобильный верстак",
   "item.carworkbench.wheel": "Колесо",
   "item.carworkbench.engine": "Двигатель",
   "item.carworkbench.steering_wheel": "Руль",

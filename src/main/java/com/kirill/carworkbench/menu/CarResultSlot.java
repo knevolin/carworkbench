@@ -31,6 +31,10 @@ class CarResultSlot extends ResultSlot {
 	/** Тратит по одному предмету из каждой занятой ячейки и возвращает остатки, например пустое ведро. */
 	private void spendIngredients(Player player) {
 		Level level = player.level();
+		// Обычно клиент сам угадывает расход, но в большой сетке он изменил бы слишком много ячеек за клик: там ждём ответа сервера.
+		if (level.isClientSide && grid.getContainerSize() >= CarWorkbenchMenu.MAX_CHANGED_SLOTS) {
+			return;
+		}
 		ForgeHooks.setCraftingPlayer(player);
 		NonNullList<ItemStack> remainders = level.getRecipeManager().getRecipeFor(ModRecipes.CAR_CRAFTING.get(), grid, level)
 				.map(recipe -> recipe.getRemainingItems(grid))

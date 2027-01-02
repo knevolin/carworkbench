@@ -16,6 +16,8 @@ public final class ModItems {
 
 	public static final RegistryObject<Item> CAR_WORKBENCH = ITEMS.register("car_workbench",
 			() -> new BlockItem(ModBlocks.CAR_WORKBENCH.get(), new Item.Properties()));
+	public static final RegistryObject<Item> LARGE_CAR_WORKBENCH = ITEMS.register("large_car_workbench",
+			() -> new BlockItem(ModBlocks.LARGE_CAR_WORKBENCH.get(), new Item.Properties()));
 
 	public static final RegistryObject<Item> WHEEL = part("wheel");
 	public static final RegistryObject<Item> ENGINE = part("engine");

@@ -19,7 +19,10 @@ public final class ClientSetup {
 
 	@SubscribeEvent
 	public static void onClientSetup(FMLClientSetupEvent event) {
-		event.enqueueWork(() -> MenuScreens.register(ModMenus.CAR_WORKBENCH.get(), CarWorkbenchScreen::new));
+		event.enqueueWork(() -> {
+			MenuScreens.register(ModMenus.CAR_WORKBENCH.get(), CarWorkbenchScreen::new);
+			MenuScreens.register(ModMenus.LARGE_CAR_WORKBENCH.get(), CarWorkbenchScreen::new);
+		});
 	}
 
 	@SubscribeEvent
