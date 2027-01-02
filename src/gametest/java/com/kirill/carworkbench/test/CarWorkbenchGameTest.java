@@ -200,7 +200,7 @@ public final class CarWorkbenchGameTest {
 				helper.assertTrue(gridCount(menu) == 0 && player.getInventory().countItem(part) == 1, where + " must spend everything");
 			}
 		}
-		helper.assertTrue(recipes >= 24, "all recipes must be checked, got " + recipes);
+		helper.assertTrue(recipes >= 25, "all recipes must be checked, got " + recipes);
 
 		// Рецепт на всю сетку: 160 ячеек.
 		player.getInventory().clearContent();
@@ -578,6 +578,62 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Двигатель ставится без капота или под открытый, закрытый сначала открывается. Сохраняется и снимается между капотом и кузовом. */
+	@GameTest(template = "empty")
+	public static void truckEngineGoesUnderHood(GameTestHelper helper) {
+		Item engine = ModItems.TRUCK_ENGINE.get();
+		Vec3 nose = new Vec3(0, 1.7, 3);
+		for (boolean withHood : new boolean[] {false, true}) {
+			ServerPlayer player = carPlayer(helper, new ItemStack(ModItems.TRUCK_BOTTOM.get()));
+			placeCar(helper, player);
+			TowTruckEntity truck = trucks(helper).get(0);
+			for (Item part : withHood ? List.of(ModItems.TRUCK_BODY.get(), ModItems.TRUCK_HOOD.get()) : List.of(ModItems.TRUCK_BODY.get())) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(part));
+				clickTruck(truck, player, nose);
+			}
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.ENGINE.get()));
+			clickTruck(truck, player, new Vec3(0, 1.4, -2));
+			helper.assertTrue(!truck.hasEngine() && player.getMainHandItem().getCount() == 1, "car engine must not fit");
+			player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(engine, 3));
+			if (withHood) {
+				clickTruck(truck, player, new Vec3(0, 1.4, -2));
+				helper.assertTrue(!truck.hasEngine() && !truck.isHoodOpen(), "closed hood must stop the engine");
+				clickTruck(truck, player, nose);
+				helper.assertTrue(!truck.hasEngine() && truck.isHoodOpen() && player.getMainHandItem().getCount() == 3, "first click must only open the hood");
+			}
+			clickTruck(truck, player, nose);
+			helper.assertTrue(truck.hasEngine() && truck.isHoodOpen() == withHood && player.getMainHandItem().getCount() == 2, "engine must be mounted");
+			clickTruck(truck, player, nose);
+			helper.assertTrue(!truck.isHoodOpen() && player.getMainHandItem().getCount() == 2, "second engine must not be spent, the click closes the hood");
+
+			CompoundTag saved = new CompoundTag();
+			helper.assertTrue(truck.save(saved), "truck must be saved");
+			TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());
+			loaded.load(saved);
+			helper.assertTrue(loaded.hasEngine(), "engine must survive saving");
+			// Машина из версии без двигателя.
+			saved.remove("Engine");
+			loaded.load(saved);
+			helper.assertTrue(!loaded.hasEngine() && loaded.hasBody() && loaded.hasHood() == withHood, "old trucks must keep their parts");
+
+			player.getInventory().clearContent();
+			List<Item> order = new ArrayList<>(List.of(engine, ModItems.TRUCK_BODY.get(), ModItems.TRUCK_BOTTOM.get()));
+			if (withHood) {
+				order.add(0, ModItems.TRUCK_HOOD.get());
+			}
+			for (Item expected : order) {
+				truck.getParts()[3].hurt(player.damageSources().playerAttack(player), 4);
+				helper.assertTrue(dropsOf(helper).equals(List.of(expected)), "must drop " + expected + ", got " + dropsOf(helper));
+				entities(helper, EntityType.ITEM).forEach(ItemEntity::discard);
+			}
+			if (withHood) {
+				finish(helper, player);
+			} else {
+				player.server.getPlayerList().remove(player);
+			}
+		}
+	}
+
 	/** Клик в точку машины: вбок, вверх и вдоль от её середины, перед в сторону плюса. Порядок вызовов тот же, что в игре. */
 	private static void clickTruck(TowTruckEntity truck, ServerPlayer player, Vec3 point) {
 		var part = truck.getParts()[point.z >= 2.21 ? 3 : point.z >= 0.4 ? 2 : 0];
@@ -935,6 +991,8 @@ public final class CarWorkbenchGameTest {
 		helper.assertTrue(Integer.valueOf(20).equals(positions.remove(ModItems.TRUCK_BODY.get())), "truck body must fit in 20 positions");
 		// Капот эвакуатора 4x3: 18 положений.
 		helper.assertTrue(Integer.valueOf(18).equals(positions.remove(ModItems.TRUCK_HOOD.get())), "truck hood must fit in 18 positions");
+		// Двигатель эвакуатора 8x4: пять положений.
+		helper.assertTrue(Integer.valueOf(5).equals(positions.remove(ModItems.TRUCK_ENGINE.get())), "truck engine must fit in 5 positions");
 		// Колесо эвакуатора 4x4: девять положений.
 		helper.assertTrue(Integer.valueOf(9).equals(positions.remove(ModItems.TRUCK_WHEEL.get())), "truck wheel must fit in 9 positions");
 		// У сиденья тоже два: 3x3 с шерстью (20 положений) и 2x4 из кожи и самородков (11 положений).

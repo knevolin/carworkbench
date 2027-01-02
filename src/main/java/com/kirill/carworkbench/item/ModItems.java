@@ -46,6 +46,7 @@ public final class ModItems {
 	public static final RegistryObject<Item> TRUCK_WHEEL = part("truck_wheel");
 	public static final RegistryObject<Item> TRUCK_BOOM = part("truck_boom");
 	public static final RegistryObject<Item> TRUCK_HOOD = part("truck_hood");
+	public static final RegistryObject<Item> TRUCK_ENGINE = part("truck_engine");
 	public static final RegistryObject<Item> TRUCK_BOTTOM = ITEMS.register("truck_bottom", () -> new TruckBottomItem(new Item.Properties()));
 
 	private ModItems() {

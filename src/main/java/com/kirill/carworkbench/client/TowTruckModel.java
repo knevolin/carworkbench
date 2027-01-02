@@ -25,6 +25,7 @@ final class TowTruckModel {
 	static final CarModel BODY = body();
 	static final float HOOD_HINGE_Y = 1.66F, HOOD_HINGE_Z = 2.26F;
 	static final CarModel HOOD = hood();
+	static final CarModel ENGINE = engine();
 	static final CarModel BOOM = boom();
 
 	private TowTruckModel() {
@@ -210,6 +211,26 @@ final class TowTruckModel {
 			c[k] = new Vector3f(x, (atTop ? 1.06F : 0.62F) + (upper ? 0.10F : 0), atTop ? top : end);
 		}
 		m.solid(ORANGE, c);
+	}
+
+	/** Большой двигатель над передней осью: блок, красная крышка, четыре цилиндра, как в рецепте, и вентилятор к решётке. Не выше закрытого капота. */
+	private static CarModel engine() {
+		CarModel m = new CarModel();
+		m.box(STEEL_DARK, -0.34F, 0.34F, 0.34F, 0.58F, 2.46F, 3.50F);
+		m.box(STEEL, -0.44F, 0.44F, 0.58F, 1.10F, 2.40F, 3.56F);
+		m.box(TAILLIGHT, -0.38F, 0.38F, 1.10F, 1.24F, 2.44F, 3.52F);
+		for (int cylinder = 0; cylinder < 4; cylinder++) {
+			float z = 2.56F + cylinder * 0.28F;
+			tube(m, CHROME, new Vector3f(0, 1.24F, z), new Vector3f(0, 1.44F, z), 0.11F);
+			tube(m, STEEL_DARK, new Vector3f(0, 1.44F, z), new Vector3f(0, 1.48F, z), 0.07F);
+			// Выпускные трубки по бокам блока.
+			m.sides(GRAY, 0.44F, 0.56F, 0.92F, 1.0F, z - 0.04F, z + 0.04F);
+		}
+		m.sides(GRAY, 0.56F, 0.64F, 0.90F, 1.02F, 2.46F, 3.50F);
+		m.box(STEEL_DARK, -0.06F, 0.06F, 0.84F, 0.96F, 3.56F, 3.66F);
+		m.box(BLACK, -0.36F, 0.36F, 0.86F, 0.94F, 3.66F, 3.70F);
+		m.box(BLACK, -0.04F, 0.04F, 0.54F, 1.26F, 3.665F, 3.705F);
+		return m;
 	}
 
 	/** Кран той же формы, что в рецепте: основание, колено, стрела назад, поршни и цепь с крюком на конце. */

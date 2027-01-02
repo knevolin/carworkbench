@@ -1,0 +1,32 @@
+{
+  "type": "carworkbench:car_crafting",
+  "pattern": [
+    " IPPPPI ",
+    "IRTGETRI",
+    " IERGTI ",
+    " IIIIII "
+  ],
+  "key": {
+    "I": {
+      "tag": "forge:ingots/iron"
+    },
+    "P": {
+      "item": "minecraft:piston"
+    },
+    "R": {
+      "tag": "forge:dusts/redstone"
+    },
+    "T": {
+      "item": "minecraft:redstone_torch"
+    },
+    "G": {
+      "tag": "forge:gunpowder"
+    },
+    "E": {
+      "item": "minecraft:repeater"
+    }
+  },
+  "result": {
+    "item": "carworkbench:truck_engine"
+  }
+}

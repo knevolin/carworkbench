@@ -25,6 +25,7 @@
   "item.carworkbench.truck_wheel": "Колесо эвакуатора",
   "item.carworkbench.truck_boom": "Стрела эвакуатора",
   "item.carworkbench.truck_hood": "Капот эвакуатора",
+  "item.carworkbench.truck_engine": "Двигатель эвакуатора",
   "message.carworkbench.no_room_for_boom": "Стреле не хватает места: сверху что-то мешает",
   "entity.carworkbench.tow_truck": "Эвакуатор",
   "message.carworkbench.no_room_for_truck_bottom": "Не хватает места: эвакуатору нужно 3×8 свободных блоков. Отойдите подальше",

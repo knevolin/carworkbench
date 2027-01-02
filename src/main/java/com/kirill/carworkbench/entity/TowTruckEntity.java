@@ -29,7 +29,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.entity.PartEntity;
 
 /**
- * Эвакуатор: дно, ходовая часть, восемь колёс, кузов, капот и стрела. Игра ищет сущности не дальше двух блоков от их центра, а он длиной восемь,
+ * Эвакуатор: дно, ходовая часть, восемь колёс, двигатель, кузов, капот и стрела. Игра ищет сущности не дальше двух блоков от их центра, а он длиной восемь,
  * поэтому разделён по длине на части TowTruckPart, как дракон Края.
  */
 public class TowTruckEntity extends Entity {
@@ -64,6 +64,7 @@ public class TowTruckEntity extends Entity {
 	private static final EntityDataAccessor<Boolean> HAS_BOOM = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HAS_HOOD = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> HOOD_OPEN = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Boolean> HAS_ENGINE = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
 	/** Восемь колёс в одном числе: бит с номером колеса включён, если оно стоит. */
 	private static final EntityDataAccessor<Integer> WHEELS = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.INT);
 
@@ -116,6 +117,7 @@ public class TowTruckEntity extends Entity {
 		entityData.define(HAS_BOOM, false);
 		entityData.define(HAS_HOOD, false);
 		entityData.define(HOOD_OPEN, false);
+		entityData.define(HAS_ENGINE, false);
 	}
 
 	public boolean hasBody() {
@@ -137,6 +139,10 @@ public class TowTruckEntity extends Entity {
 
 	public boolean isHoodOpen() {
 		return entityData.get(HOOD_OPEN);
+	}
+
+	public boolean hasEngine() {
+		return entityData.get(HAS_ENGINE);
 	}
 
 	public boolean hasWheel(int wheel) {
@@ -341,13 +347,17 @@ public class TowTruckEntity extends Entity {
 		if (stack.is(ModItems.TRUCK_CHASSIS.get())) {
 			return HAS_CHASSIS;
 		}
+		// Закрытый капот не пускает двигатель: такой клик по капоту сначала откроет его.
+		if (stack.is(ModItems.TRUCK_ENGINE.get()) && (!hasHood() || isHoodOpen())) {
+			return HAS_ENGINE;
+		}
 		if (hasBody() && stack.is(ModItems.TRUCK_BOOM.get())) {
 			return HAS_BOOM;
 		}
 		return hasBody() && stack.is(ModItems.TRUCK_HOOD.get()) ? HAS_HOOD : null;
 	}
 
-	/** Удары снимают стрелу, капот, кузов, колёса по одному, ходовую часть, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
+	/** Удары снимают стрелу, капот, двигатель, кузов, колёса по одному, ходовую часть, потом дно. В творческом режиме хватает одного удара, и ничего не выпадает. */
 	@Override
 	public boolean hurt(DamageSource source, float amount) {
 		if (isInvulnerableTo(source)) {
@@ -370,6 +380,9 @@ public class TowTruckEntity extends Entity {
 				entityData.set(HAS_HOOD, false);
 				entityData.set(HOOD_OPEN, false);
 				drop(drop, ModItems.TRUCK_HOOD.get());
+			} else if (hasEngine()) {
+				entityData.set(HAS_ENGINE, false);
+				drop(drop, ModItems.TRUCK_ENGINE.get());
 			} else if (hasBody()) {
 				entityData.set(HAS_BODY, false);
 				drop(drop, ModItems.TRUCK_BODY.get());
@@ -452,6 +465,7 @@ public class TowTruckEntity extends Entity {
 		entityData.set(HAS_BOOM, tag.getBoolean("Boom"));
 		entityData.set(HAS_HOOD, tag.getBoolean("Hood"));
 		entityData.set(HOOD_OPEN, tag.getBoolean("HoodOpen"));
+		entityData.set(HAS_ENGINE, tag.getBoolean("Engine"));
 	}
 
 	@Override
@@ -462,5 +476,6 @@ public class TowTruckEntity extends Entity {
 		tag.putBoolean("Boom", hasBoom());
 		tag.putBoolean("Hood", hasHood());
 		tag.putBoolean("HoodOpen", isHoodOpen());
+		tag.putBoolean("Engine", hasEngine());
 	}
 }

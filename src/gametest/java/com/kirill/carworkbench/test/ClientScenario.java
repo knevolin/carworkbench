@@ -215,6 +215,8 @@ public final class ClientScenario {
 			String edge = " ".repeat(11);
 			bigPart("truck-boom-craft.png", ModItems.TRUCK_BOOM.get(), "    IIII " + edge + "   ITIITI" + edge + "  II    H" + edge + " ITI    H" + edge + "IIIII    " + edge + " ".repeat(60));
 			bigPart("truck-hood-craft.png", ModItems.TRUCK_HOOD.get(), "IIII" + gap + "CCCC" + gap + "C   " + gap + " ".repeat(100));
+			String rest = " ".repeat(12);
+			bigPart("truck-engine-craft.png", ModItems.TRUCK_ENGINE.get(), " ITTTTI " + rest + "IROPEORI" + rest + " IERPOI " + rest + " IIIIII " + rest + " ".repeat(80));
 			command("setblock " + at(pos) + " carworkbench:car_workbench");
 			bigPart("iron-beam.png", ModItems.IRON_BEAM.get(), " ".repeat(12) + "    III     ");
 		}
@@ -525,6 +527,12 @@ public final class ClientScenario {
 		sleepTicks(5);
 		press(MC.options.keyUse);
 		waitFor(() -> clientTruck().isHoodOpen() && clientTruck().hoodSwing.get(1) == 1, 10);
+		command("item replace entity @s weapon.mainhand with carworkbench:truck_engine");
+		waitFor(() -> MC.player.getMainHandItem().is(ModItems.TRUCK_ENGINE.get()), 15);
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().hasEngine() && MC.player.getMainHandItem().isEmpty(), 10);
+		check(onClient(() -> clientTruck().isHoodOpen()), "mounting the engine must not close the hood");
+		truckShot("truck-engine.png", center, 5, 4, -1.5);
 		truckShot("truck-hood-open.png", center, 6, 3.6, -4);
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x + 3, center.y, center.z - 3.2));
 		waitFor(() -> MC.player.position().distanceTo(center.add(3, 0, -3.2)) < 0.1, 15);
@@ -536,7 +544,7 @@ public final class ClientScenario {
 		truckShot("truck-back.png", center, -7, 2.6, -5);
 		truckShot("truck-top.png", center, -2, 6, -4);
 
-		// Удары в творческом режиме по заднему концу: стрела, капот, кузов, колёса, ходовая часть, дно.
+		// Удары в творческом режиме по заднему концу: стрела, капот, двигатель, кузов, колёса, ходовая часть, дно.
 		command("gamemode creative");
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", center.x - 3.6, center.y, center.z - 3.2));
 		waitFor(() -> MC.player.position().distanceTo(center.add(-3.6, 0, -3.2)) < 0.1, 15);
@@ -546,6 +554,9 @@ public final class ClientScenario {
 		sleepTicks(10);
 		press(MC.options.keyAttack);
 		waitFor(() -> clientTruck() != null && !clientTruck().hasHood(), 10);
+		sleepTicks(10);
+		press(MC.options.keyAttack);
+		waitFor(() -> clientTruck() != null && !clientTruck().hasEngine(), 10);
 		sleepTicks(10);
 		press(MC.options.keyAttack);
 		waitFor(() -> clientTruck() != null && !clientTruck().hasBody(), 10);
@@ -969,7 +980,7 @@ public final class ClientScenario {
 		sleepTicks(10);
 	}
 
-	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель, C – медь, P – порох, S – нить, R – красная пыль, L – кожа, N – железный самородок, K – чёрный ковёр, T – поршень, H – цепь. */
+	/** Большая деталь: каждый предмет положен кликом мыши. I – железо, G – стеклянная панель, C – медь, P – порох, S – нить, R – красная пыль, L – кожа, N – железный самородок, K – чёрный ковёр, T – поршень, H – цепь, O – красный факел, E – повторитель. */
 	private static void bigPart(String screenshot, Item part, String pattern) throws Exception {
 		int iron = (int) pattern.chars().filter(symbol -> symbol == 'I').count();
 		command("clear @s");
@@ -980,10 +991,10 @@ public final class ClientScenario {
 		}
 		command("item replace entity @s hotbar.1 with glass_pane " + Math.max(1, pattern.chars().filter(cell -> cell == 'G').count()));
 		// Остального выдаём ровно столько, сколько нужно.
-		String symbols = "IGCPSRLNKTH";
+		String symbols = "IGCPSRLNKTHOE";
 		// Ячейки хотбара занимают только нужные предметы, по порядку.
 		StringBuilder slots = new StringBuilder("IG");
-		List<String> extra = List.of("copper_ingot", "gunpowder", "string", "redstone", "leather", "iron_nugget", "black_carpet", "piston", "chain");
+		List<String> extra = List.of("copper_ingot", "gunpowder", "string", "redstone", "leather", "iron_nugget", "black_carpet", "piston", "chain", "redstone_torch", "repeater");
 		for (int i = 0; i < extra.size(); i++) {
 			char symbol = symbols.charAt(i + 2);
 			long count = pattern.chars().filter(cell -> cell == symbol).count();
@@ -1110,9 +1121,9 @@ public final class ClientScenario {
 		});
 		Thread.sleep(1000);
 		waitFor(() -> MC.getOverlay() == null, 60);
-		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.REAR_WINDOW, ModItems.FRONT_SIDE_WINDOW, ModItems.REAR_SIDE_WINDOW, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM, ModItems.FUEL_BUCKET, ModItems.TRUCK_SIDE, ModItems.TRUCK_BODY, ModItems.TRUCK_BOTTOM, ModItems.TRUCK_CHASSIS, ModItems.TRUCK_WHEEL, ModItems.TRUCK_BOOM, ModItems.TRUCK_HOOD)
+		String parts = onClient(() -> Stream.of(ModItems.WHEEL, ModItems.ENGINE, ModItems.STEERING_WHEEL, ModItems.SEAT, ModItems.CAR_BODY, ModItems.CAR_SIDE, ModItems.CAR_HOOD, ModItems.CAR_TRUNK, ModItems.WINDSHIELD, ModItems.REAR_WINDOW, ModItems.FRONT_SIDE_WINDOW, ModItems.REAR_SIDE_WINDOW, ModItems.CAR_AXLES, ModItems.IRON_BEAM, ModItems.CAR_BOTTOM, ModItems.FUEL_BUCKET, ModItems.TRUCK_SIDE, ModItems.TRUCK_BODY, ModItems.TRUCK_BOTTOM, ModItems.TRUCK_CHASSIS, ModItems.TRUCK_WHEEL, ModItems.TRUCK_BOOM, ModItems.TRUCK_HOOD, ModItems.TRUCK_ENGINE)
 				.map(part -> part.get().getDescription().getString()).collect(Collectors.joining(", ")));
-		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Заднее стекло, Переднее боковое стекло, Заднее боковое стекло, Оси с валом, Железный брус, Дно машины, Ведро топлива, Бок эвакуатора, Кузов эвакуатора, Дно эвакуатора, Ходовая часть эвакуатора, Колесо эвакуатора, Стрела эвакуатора, Капот эвакуатора"), "russian part names, got " + parts);
+		check(parts.equals("Колесо, Двигатель, Руль, Сиденье, Кузов, Бок автомобиля, Капот, Багажник, Лобовое стекло, Заднее стекло, Переднее боковое стекло, Заднее боковое стекло, Оси с валом, Железный брус, Дно машины, Ведро топлива, Бок эвакуатора, Кузов эвакуатора, Дно эвакуатора, Ходовая часть эвакуатора, Колесо эвакуатора, Стрела эвакуатора, Капот эвакуатора, Двигатель эвакуатора"), "russian part names, got " + parts);
 		String name = onClient(() -> ModItems.CAR_WORKBENCH.get().getDescription().getString() + "/" + ModCreativeTabs.MAIN.get().getDisplayName().getString());
 		check(name.equals("Автомобильный верстак/Автомобильный верстак"), "russian names, got " + name);
 		check(onClient(() -> ModItems.LARGE_CAR_WORKBENCH.get().getDescription().getString()).equals("Большой автомобильный верстак"), "russian large workbench name");

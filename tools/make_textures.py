@@ -289,6 +289,24 @@ def truck_hood(d):
     d.line((3, 19, 7, 19), fill=orange)
 
 
+def truck_engine(d):
+    """Двигатель эвакуатора сбоку, 32x32: четыре цилиндра-поршня, красная крышка, блок, вентилятор слева."""
+    for x in (7, 13, 19, 25):
+        d.rectangle((x - 1, 2, x + 3, 3), fill=DARK)
+        d.rectangle((x - 1, 4, x + 3, 10), fill=(206, 211, 218), outline=EDGE)
+        d.line((x - 1, 7, x + 3, 7), fill=STEEL)
+    d.rectangle((5, 11, 29, 14), fill=RED, outline=RED_DARK)
+    d.rectangle((5, 15, 29, 25), fill=STEEL, outline=EDGE)
+    d.line((6, 16, 28, 16), fill=LIGHT)
+    for x in (8, 14, 20, 26):
+        d.rectangle((x - 1, 18, x + 1, 20), fill=DARK)
+    d.rectangle((7, 21, 27, 22), fill=LIGHT)
+    d.rectangle((8, 26, 26, 29), fill=DARK, outline=EDGE)
+    d.rectangle((1, 12, 2, 27), fill=BLACK)
+    d.rectangle((3, 18, 4, 21), fill=DARK)
+    d.rectangle((1, 19, 2, 20), fill=YELLOW)
+
+
 def truck():
     """Текстура эвакуатора в мире: плитки 16x16, номера те же, что в TowTruckModel."""
     img = Image.new("RGBA", (64, 64))
@@ -532,6 +550,7 @@ if __name__ == "__main__":
     item("truck_wheel", truck_wheel, 32)
     item("truck_boom", truck_boom, 32)
     item("truck_hood", truck_hood, 32)
+    item("truck_engine", truck_engine, 32)
     car()
     truck()
     top()

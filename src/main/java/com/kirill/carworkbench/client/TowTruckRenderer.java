@@ -39,6 +39,9 @@ public class TowTruckRenderer extends EntityRenderer<TowTruckEntity> {
 		if (truck.hasBody()) {
 			TowTruckModel.BODY.render(poseStack.last(), buffer, light);
 		}
+		if (truck.hasEngine()) {
+			TowTruckModel.ENGINE.render(poseStack.last(), buffer, light);
+		}
 		if (truck.hasHood()) {
 			// Капот поворачивается вокруг петли у кабины.
 			poseStack.pushPose();

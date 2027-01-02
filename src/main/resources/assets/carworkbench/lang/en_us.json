@@ -25,6 +25,7 @@
   "item.carworkbench.truck_wheel": "Tow Truck Wheel",
   "item.carworkbench.truck_boom": "Tow Truck Boom",
   "item.carworkbench.truck_hood": "Tow Truck Hood",
+  "item.carworkbench.truck_engine": "Tow Truck Engine",
   "message.carworkbench.no_room_for_boom": "Something above leaves no room for the boom",
   "entity.carworkbench.tow_truck": "Tow Truck",
   "message.carworkbench.no_room_for_truck_bottom": "Not enough room: the tow truck needs 3x8 free blocks. Step back",
