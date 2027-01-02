@@ -2,6 +2,7 @@ package com.kirill.carworkbench.entity;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import com.kirill.carworkbench.item.ModItems;
 
@@ -10,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -63,6 +65,22 @@ public class TowTruckEntity extends DrivableEntity {
 	/** Место сложенной стрелы над платформой: она смотрит назад. */
 	private static final double BOOM_BACK = -3.9, BOOM_FRONT = 0, BOOM_HALF_WIDTH = 0.4, BOOM_FROM = 1.47, BOOM_TO = 3.35;
 
+	/** Кнопки крюка на обоих бортах сзади: машина на буксире их не закрывает. Высота и места по длине, «вниз» ближе к заду. */
+	public static final float BUTTONS_Y = 1.19F, BUTTON_DOWN_Z = -3.5F, BUTTON_UP_Z = -3.15F;
+	/** Положение крюка: 0 – поднят, 1 – внизу. Сначала выдвигается стрела, потом опускается цепь. */
+	public static final float HOOK_SLIDE = 0.35F;
+	/** С зацепленной машиной крюк поднимается только до этого положения и приподнимает её конец на столько блоков. */
+	private static final float HOOK_CARRY = 0.81F, CARRY_HEIGHT = 0.55F;
+	private static final float HOOK_SPEED = 1 / 40F;
+	/** Место опущенного крюка позади машины. */
+	public static final double HOOK_Z = -4.67;
+	/** Дальше этого крюк до машины не достаёт, а натянутая цепь отцепляется. */
+	private static final double HOOK_REACH = 1.5, CHAIN_LIMIT = 2.5;
+
+	/** Куда движется крюк. Само движение сервер и игроки считают одинаково. */
+	private static final EntityDataAccessor<Float> HOOK_TARGET = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.FLOAT);
+	/** Номер машины на буксире, 0 – никого. */
+	private static final EntityDataAccessor<Integer> TOWED = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.INT);
 	private static final EntityDataAccessor<Boolean> HAS_BODY = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
 
 	private static final EntityDataAccessor<Boolean> HAS_CHASSIS = SynchedEntityData.defineId(TowTruckEntity.class, EntityDataSerializers.BOOLEAN);
@@ -78,6 +96,13 @@ public class TowTruckEntity extends DrivableEntity {
 	public final CarEntity.Swing hoodSwing = new CarEntity.Swing();
 
 	private final TowTruckPart[] parts;
+	private float hook, previousHook;
+	private CarEntity towed;
+	/** За какой конец зацеплена машина: 1 – перед, -1 – зад. */
+	private int towedEnd = 1;
+	/** Машина из сохранения: она появляется в мире отдельно и может чуть позже. */
+	private UUID savedTowed;
+	private Vec3 lastHook = Vec3.ZERO;
 	private float damage;
 
 	public TowTruckEntity(EntityType<? extends TowTruckEntity> type, Level level) {
@@ -115,6 +140,8 @@ public class TowTruckEntity extends DrivableEntity {
 	@Override
 	protected void defineSynchedData() {
 		super.defineSynchedData();
+		entityData.define(HOOK_TARGET, 0F);
+		entityData.define(TOWED, 0);
 		entityData.define(HAS_BODY, false);
 		entityData.define(HAS_CHASSIS, false);
 		entityData.define(WHEELS, 0);
@@ -335,6 +362,13 @@ public class TowTruckEntity extends DrivableEntity {
 		if (section == CAB) {
 			return sit(player, hand, hit);
 		}
+		int button = section == 0 && hasBoom() ? buttonAt(player.getEyePosition(), position().add(hit)) : 0;
+		if (button != 0) {
+			if (!level().isClientSide) {
+				press(player, button > 0);
+			}
+			return InteractionResult.sidedSuccess(level().isClientSide);
+		}
 		if (section != HOOD || !hasHood()) {
 			return InteractionResult.PASS;
 		}
@@ -364,6 +398,117 @@ public class TowTruckEntity extends DrivableEntity {
 			}
 		}
 		return nearest;
+	}
+
+	/** Какая кнопка под прицелом: 1 – вверх, -1 – вниз, 0 – никакая. */
+	private int buttonAt(Vec3 eye, Vec3 hit) {
+		float yaw = getYRot() * Mth.DEG_TO_RAD;
+		Vec3 from = eye.subtract(position()).yRot(yaw);
+		Vec3 to = from.add(hit.subtract(eye).normalize().scale(12).yRot(yaw));
+		double y = BUTTONS_Y + (isRaised() ? WHEELS_LIFT : 0);
+		double middle = (BUTTON_DOWN_Z + BUTTON_UP_Z) / 2;
+		double half = (BUTTON_UP_Z - BUTTON_DOWN_Z) / 2;
+		for (int button : new int[] {-1, 1}) {
+			double z = middle + button * half;
+			// Чуть больше самой кнопки, чтобы легче попасть.
+			if (new AABB(-1.5, y - 0.2, z - half, 1.5, y + 0.2, z + half).clip(from, to).filter(point -> Math.abs(point.x) > 1.49).isPresent()) {
+				return button;
+			}
+		}
+		return 0;
+	}
+
+	private void press(Player player, boolean up) {
+		playSound(SoundEvents.STONE_BUTTON_CLICK_ON, 1, 1);
+		float target = !up ? 1 : towed != null ? HOOK_CARRY : 0;
+		if (target != entityData.get(HOOK_TARGET)) {
+			entityData.set(HOOK_TARGET, target);
+			playSound(up ? SoundEvents.PISTON_CONTRACT : SoundEvents.PISTON_EXTEND, 0.7F, 0.8F);
+		}
+		if (!up && towed == null) {
+			player.displayClientMessage(Component.translatable("message.carworkbench.hook_down"), true);
+		}
+	}
+
+	/** Положение крюка: 0 – поднят, 1 – внизу. */
+	public float getHook(float partialTick) {
+		return Mth.lerp(partialTick, previousHook, hook);
+	}
+
+	private Vec3 hookPosition() {
+		return position().add(new Vec3(0, 0, HOOK_Z).yRot(-getYRot() * Mth.DEG_TO_RAD));
+	}
+
+	public boolean isTowing(CarEntity car) {
+		return level().isClientSide ? entityData.get(TOWED) == car.getId() : towed == car;
+	}
+
+	/** Свободный крюк внизу и достаёт до машины. */
+	boolean canHook(CarEntity car) {
+		if (!hasBoom() || hook < 0.95F || entityData.get(TOWED) != 0 || car.tower() != null) {
+			return false;
+		}
+		Vec3 point = hookPosition().subtract(car.position()).yRot(car.getYRot() * Mth.DEG_TO_RAD);
+		double x = Math.max(0, Math.abs(point.x) - CarEntity.WIDTH / 2);
+		double z = Math.max(0, Math.abs(point.z) - CarEntity.LENGTH / 2);
+		return Math.hypot(x, z) <= HOOK_REACH && Math.abs(car.getY() - getY()) <= 1.01;
+	}
+
+	void hook(CarEntity car) {
+		hook(car, hookPosition().subtract(car.position()).yRot(car.getYRot() * Mth.DEG_TO_RAD).z >= 0 ? 1 : -1);
+	}
+
+	private void hook(CarEntity car, int end) {
+		towed = car;
+		towedEnd = end;
+		lastHook = hookPosition();
+		car.setTower(this);
+		entityData.set(TOWED, car.getId());
+	}
+
+	void release() {
+		if (towed != null) {
+			towed.setTower(null);
+		}
+		towed = null;
+		savedTowed = null;
+		entityData.set(TOWED, 0);
+	}
+
+	/** Тянет зацепленную машину. Если она застряла, цепь отцепляется. */
+	private void tow() {
+		if (towed == null && savedTowed != null && level() instanceof ServerLevel server && server.getEntity(savedTowed) instanceof CarEntity car) {
+			savedTowed = null;
+			hook(car, towedEnd);
+		}
+		if (towed == null) {
+			return;
+		}
+		if (towed.isRemoved() || towed.level() != level() || !hasBoom()) {
+			release();
+			return;
+		}
+		Vec3 point = hookPosition();
+		// Подъехав к крюку, машина движется вместе с ним, а до этого плавно подтягивается.
+		double limit = point.subtract(lastHook).horizontalDistance() + 0.12;
+		lastHook = point;
+		float lift = CARRY_HEIGHT * Mth.clamp((1 - hook) / (1 - HOOK_CARRY), 0, 1);
+		towed.pulled(point, towedEnd, limit, lift);
+		Vec3 end = towed.position().add(new Vec3(0, 0, towedEnd * CarEntity.HITCH).yRot(-towed.getYRot() * Mth.DEG_TO_RAD));
+		if (end.subtract(point).horizontalDistance() > CHAIN_LIMIT || Math.abs(towed.getY() - getY()) > 4) {
+			playSound(SoundEvents.CHAIN_BREAK, 1, 1);
+			if (getDriver() != null) {
+				getDriver().displayClientMessage(Component.translatable("message.carworkbench.tow_lost"), true);
+			}
+			release();
+		}
+	}
+
+	@Override
+	float drive() {
+		float turn = super.drive();
+		tow();
+		return turn;
 	}
 
 	/** Колесо встаёт на свободную ступицу, ближайшую к точке клика. Без ходовой части его не поставить. */
@@ -453,6 +598,9 @@ public class TowTruckEntity extends DrivableEntity {
 			boolean drop = !creative && level().getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS);
 			playSound(SoundEvents.METAL_BREAK, 1, 1);
 			if (hasBoom()) {
+				release();
+				hook = 0;
+				entityData.set(HOOK_TARGET, 0F);
 				entityData.set(HAS_BOOM, false);
 				drop(drop, ModItems.TRUCK_BOOM.get());
 			} else if (hasHood()) {
@@ -494,6 +642,9 @@ public class TowTruckEntity extends DrivableEntity {
 
 	@Override
 	public void tick() {
+		previousHook = hook;
+		float target = entityData.get(HOOK_TARGET);
+		hook = tickCount == 0 && level().isClientSide ? target : Mth.clamp(target, hook - HOOK_SPEED, hook + HOOK_SPEED);
 		super.tick();
 		damage = Math.max(0, damage - 0.1F);
 		if (level().isClientSide) {
@@ -505,13 +656,13 @@ public class TowTruckEntity extends DrivableEntity {
 	/** Собственные части не мешают двигаться. */
 	@Override
 	public boolean canCollideWith(Entity entity) {
-		return !(entity instanceof TowTruckPart part && part.getParent() == this) && super.canCollideWith(entity);
+		return !(entity instanceof TowTruckPart part && part.getParent() == this) && (towed == null || entity != towed) && super.canCollideWith(entity);
 	}
 
 	/** Трубы, маячки и стрела выше рамки. */
 	@Override
 	public AABB getBoundingBoxForCulling() {
-		return getBoundingBox().inflate(0.2).expandTowards(0, 2, 0);
+		return getBoundingBox().inflate(1).expandTowards(0, 1, 0);
 	}
 
 	@Override
@@ -523,6 +674,10 @@ public class TowTruckEntity extends DrivableEntity {
 	protected void readAdditionalSaveData(CompoundTag tag) {
 		super.readAdditionalSaveData(tag);
 		entityData.set(HAS_BODY, tag.getBoolean("Body"));
+		hook = previousHook = Mth.clamp(tag.getFloat("Hook"), 0, 1);
+		entityData.set(HOOK_TARGET, Mth.clamp(tag.getFloat("HookTarget"), 0, 1));
+		savedTowed = tag.hasUUID("Towed") ? tag.getUUID("Towed") : null;
+		towedEnd = tag.getInt("TowedEnd") < 0 ? -1 : 1;
 		entityData.set(HAS_CHASSIS, tag.getBoolean("Chassis"));
 		entityData.set(WHEELS, tag.getInt("Wheels") & ALL_WHEELS);
 		entityData.set(HAS_BOOM, tag.getBoolean("Boom"));
@@ -534,6 +689,13 @@ public class TowTruckEntity extends DrivableEntity {
 	protected void addAdditionalSaveData(CompoundTag tag) {
 		super.addAdditionalSaveData(tag);
 		tag.putBoolean("Body", hasBody());
+		tag.putFloat("Hook", hook);
+		tag.putFloat("HookTarget", entityData.get(HOOK_TARGET));
+		UUID car = towed != null ? towed.getUUID() : savedTowed;
+		if (car != null) {
+			tag.putUUID("Towed", car);
+			tag.putInt("TowedEnd", towedEnd);
+		}
 		tag.putBoolean("Chassis", hasChassis());
 		tag.putInt("Wheels", entityData.get(WHEELS));
 		tag.putBoolean("Boom", hasBoom());

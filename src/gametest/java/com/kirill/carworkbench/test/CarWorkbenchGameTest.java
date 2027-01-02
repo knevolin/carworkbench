@@ -867,6 +867,192 @@ public final class CarWorkbenchGameTest {
 		finish(helper, player);
 	}
 
+	/** Кнопки двигают крюк, клик по дну цепляет машину любым концом, она едет следом, переживает сохранение и отцепляется. */
+	@GameTest(template = "empty", timeoutTicks = 1200)
+	public static void truckTowsCar(GameTestHelper helper) {
+		BlockPos middle = arenaFloor(helper).offset(0, 0, 600);
+		for (int x = -32; x <= 32; x += 16) {
+			for (int z = -32; z <= 32; z += 16) {
+				helper.getLevel().setChunkForced(middle.getX() + x >> 4, middle.getZ() + z >> 4, true);
+			}
+		}
+		helper.startSequence()
+				.thenWaitUntil(() -> helper.assertTrue(List.of(-20, 0, 20).stream().allMatch(x -> List.of(-20, 0, 20).stream().allMatch(z -> helper.getLevel().isPositionEntityTicking(middle.offset(x, 0, z)))), "arena is not loaded"))
+				.thenExecute(() -> towInArena(helper, middle));
+	}
+
+	private static void towInArena(GameTestHelper helper, BlockPos middle) {
+		ServerPlayer player = player(helper);
+		var level = helper.getLevel();
+		arena(helper, middle, Blocks.STONE);
+		for (float yaw : new float[] {0, 37, -90}) {
+			for (int end : new int[] {1, -1}) {
+				String where = ", yaw " + yaw + ", end " + end;
+				// С дальнего края площадки: до стены должно хватить места и на поворот.
+				TowTruckEntity truck = truckAt(helper, middle.offset(BlockPos.containing(new Vec3(0, 0, -9).yRot(-yaw * Mth.DEG_TO_RAD))), yaw, "");
+				level.addFreshEntity(truck);
+				CarEntity car = carBehind(helper, middle, truck, end, end > 0 ? 15 : 0);
+
+				clickCarBottom(car, player);
+				helper.assertTrue(!truck.isTowing(car), "raised hook must not reach the car" + where);
+				leave(player);
+				press(truck, player, false);
+				helper.assertTrue(truck.getHook(1) == 0, "hook must move smoothly" + where);
+				tow(truck, car, player, 0, 0, 20);
+				helper.assertTrue(truck.getHook(1) > 0.4 && truck.getHook(1) < 0.6, "hook must be halfway, got " + truck.getHook(1) + where);
+				tow(truck, car, player, 0, 0, 25);
+				helper.assertTrue(truck.getHook(1) == 1, "hook must be down" + where);
+				clickCarBottom(car, player);
+				helper.assertTrue(truck.isTowing(car) && player.getVehicle() == null, "click must hook the car and not seat" + where);
+				press(truck, player, true);
+				tow(truck, car, player, 0, 0, 25);
+				helper.assertTrue(Math.abs(truck.getHook(1) - 0.81) < 0.001, "hook must hold the car, got " + truck.getHook(1) + where);
+
+				player.startRiding(truck, true);
+				Vec3 start = car.position();
+				tow(truck, car, player, 1, 0, 35);
+				Vec3 path = car.position().subtract(start).yRot(yaw * Mth.DEG_TO_RAD);
+				helper.assertTrue(path.z > 8 && Math.abs(path.x) < 0.05 && Math.abs(path.y) < 1.0E-4, "car must follow straight, got " + path + where);
+				helper.assertTrue(Math.abs(truck.getSpeed() - CAR_SPEED_LIMIT / 2) < 0.001, "car must not slow the truck down" + where);
+				helper.assertTrue(hitchGap(truck, car, end) < 0.05, "car must stay on the hook, gap " + hitchGap(truck, car, end) + where);
+				float before = car.getYRot();
+				tow(truck, car, player, -1, 0, 12);
+				tow(truck, car, player, 1, 1, 50);
+				helper.assertTrue(truck.isTowing(car) && Math.abs(Mth.wrapDegrees(car.getYRot() - before)) > 15, "car must turn after the truck, turned " + Mth.wrapDegrees(car.getYRot() - before) + ", truck " + Mth.wrapDegrees(truck.getYRot() - yaw) + " at " + truck.position().subtract(Vec3.atLowerCornerOf(middle)) + where);
+				helper.assertTrue(hitchGap(truck, car, end) < 0.3, "car must stay on the hook in a turn, gap " + hitchGap(truck, car, end) + where);
+				leave(player);
+
+				CompoundTag saved = new CompoundTag();
+				helper.assertTrue(truck.save(saved), "truck must be saved");
+				truck.discard();
+				TowTruckEntity loaded = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), level);
+				loaded.load(saved);
+				level.addFreshEntity(loaded);
+				tow(loaded, car, player, 0, 0, 3);
+				helper.assertTrue(loaded.isTowing(car) && hitchGap(loaded, car, end) < 0.3, "car must stay hooked after loading" + where);
+
+				if (end > 0) {
+					clickCarBottom(car, player);
+				} else {
+					// Удар по стреле снимает её, вместе с ней пропадает и крюк.
+					loaded.getParts()[1].hurt(player.damageSources().playerAttack(player), 4);
+					helper.assertTrue(!loaded.hasBoom(), "boom must come off first" + where);
+				}
+				helper.assertTrue(!loaded.isTowing(car) && player.getVehicle() == null, "car must be unhooked, towing " + loaded.isTowing(car) + ", rides " + player.getVehicle() + ", truck found " + level.getEntitiesOfClass(TowTruckEntity.class, car.getBoundingBox().inflate(10)) + ", car " + car.position().subtract(Vec3.atLowerCornerOf(middle)) + " turned " + car.getYRot() + where);
+				Vec3 parked = car.position();
+				player.startRiding(loaded, true);
+				tow(loaded, car, player, 1, 0, 10);
+				helper.assertTrue(car.position().distanceTo(parked) < 0.01, "unhooked car must stay" + where);
+				leave(player);
+				loaded.discard();
+				car.discard();
+			}
+		}
+
+		// Между машинами выросла стена: цепь отцепляется, а машина не проходит сквозь блоки.
+		TowTruckEntity truck = truckAt(helper, middle, 0, "");
+		level.addFreshEntity(truck);
+		CarEntity car = carBehind(helper, middle, truck, 1, 15);
+		press(truck, player, false);
+		tow(truck, car, player, 0, 0, 45);
+		clickCarBottom(car, player);
+		tow(truck, car, player, 0, 0, 20);
+		helper.assertTrue(truck.isTowing(car), "car must be hooked before the wall");
+		truck.setPos(truck.position().add(0, 0, 5));
+		BlockPos wall = BlockPos.containing(car.position().add(0, 0, 3.6));
+		for (BlockPos pos : BlockPos.betweenClosed(wall.offset(-3, 0, 0), wall.offset(3, 2, 0))) {
+			level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+		}
+		player.startRiding(truck, true);
+		tow(truck, car, player, 1, 0, 10);
+		helper.assertTrue(!truck.isTowing(car) && car.isClearOfBlocks() && car.getZ() + 1.95 <= wall.getZ() + 0.001, "stuck car must be unhooked before the wall");
+		leave(player);
+		truck.discard();
+		car.discard();
+		for (BlockPos pos : BlockPos.betweenClosed(wall.offset(-3, 0, 0), wall.offset(3, 2, 0))) {
+			level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+		}
+
+		RandomSource random = RandomSource.create(5);
+		for (int pillar = 0; pillar < 10; pillar++) {
+			BlockPos pos = middle.offset(random.nextInt(37) - 18, 1, random.nextInt(37) - 18);
+			if (Math.abs(pos.getX() - middle.getX()) > 4) {
+				level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+				if (random.nextBoolean()) {
+					level.setBlockAndUpdate(pos.above(), Blocks.STONE.defaultBlockState());
+				}
+			}
+		}
+		double way = 0;
+		int lost = 0;
+		for (int ride = 0; ride < 6; ride++) {
+			truck = truckAt(helper, middle, 0, "");
+			level.addFreshEntity(truck);
+			car = carBehind(helper, middle, truck, ride % 2 == 0 ? 1 : -1, 15);
+			press(truck, player, false);
+			tow(truck, car, player, 0, 0, 45);
+			clickCarBottom(car, player);
+			player.startRiding(truck, true);
+			float gas = 1;
+			float wheel = 0;
+			for (int tick = 0; tick < 500; tick++) {
+				if (tick % 25 == 0) {
+					gas = random.nextInt(3) == 0 ? -1 : 1;
+					wheel = random.nextInt(3) - 1;
+				}
+				Vec3 before = car.position();
+				tow(truck, car, player, gas, wheel, 1);
+				way += car.position().distanceTo(before);
+				helper.assertTrue(truck.isClearOfBlocks() && car.isClearOfBlocks(), "must not enter blocks, ride " + ride + ", tick " + tick);
+				helper.assertTrue(car.getY() > middle.getY() + 0.99 && car.position().distanceTo(before) < 2, "car must not fall or jump, ride " + ride + ", tick " + tick);
+			}
+			lost += truck.isTowing(car) ? 0 : 1;
+			leave(player);
+			truck.discard();
+			car.discard();
+		}
+		LogUtils.getLogger().info("CW random towing: {} blocks, chain lost {} of 6", way, lost);
+		helper.assertTrue(way > 60, "car must really be towed, got " + way);
+		arena(helper, middle, Blocks.AIR);
+		finish(helper, player);
+	}
+
+	/** Машина позади эвакуатора, к крюку передом (1) или задом (-1). Добавлена в мир: крюк ищет её там. */
+	private static CarEntity carBehind(GameTestHelper helper, BlockPos middle, TowTruckEntity truck, int end, int wheels) {
+		CarEntity car = carAt(helper, middle, truck.getYRot() + (end > 0 ? 0 : 180), "");
+		CompoundTag tag = new CompoundTag();
+		car.saveWithoutId(tag);
+		tag.putByte("Wheels", (byte) wheels);
+		car.load(tag);
+		car.setPos(truck.position().add(new Vec3(0, 0, -7.2).yRot(-truck.getYRot() * Mth.DEG_TO_RAD)));
+		helper.getLevel().addFreshEntity(car);
+		return car;
+	}
+
+	/** Расстояние от опущенного крюка до зацепленного конца машины. */
+	private static double hitchGap(TowTruckEntity truck, CarEntity car, int end) {
+		Vec3 hook = truck.position().add(new Vec3(0, 0, TowTruckEntity.HOOK_Z).yRot(-truck.getYRot() * Mth.DEG_TO_RAD));
+		return car.position().add(new Vec3(0, 0, 2 * end).yRot(-car.getYRot() * Mth.DEG_TO_RAD)).subtract(hook).horizontalDistance();
+	}
+
+	private static void clickCarBottom(CarEntity car, ServerPlayer player) {
+		player.getInventory().clearContent();
+		clickCar(car, player, new Vec3(3, 0, 0), new Vec3(0.9, 0.2, 0));
+	}
+
+	private static void press(TowTruckEntity truck, ServerPlayer player, boolean up) {
+		player.getInventory().clearContent();
+		float z = up ? TowTruckEntity.BUTTON_UP_Z : TowTruckEntity.BUTTON_DOWN_Z;
+		clickTruck(truck, player, new Vec3(3.2, 0, z), new Vec3(1.5, TowTruckEntity.BUTTONS_Y + TowTruckEntity.WHEELS_LIFT, z));
+	}
+
+	private static void tow(TowTruckEntity truck, CarEntity car, ServerPlayer player, float gas, float wheel, int ticks) {
+		for (int tick = 0; tick < ticks; tick++) {
+			drive(truck, player, gas, wheel, 1);
+			car.tick();
+		}
+	}
+
 	/** Собранный эвакуатор без одной детали. В мир не добавлен: тест сам двигает его. */
 	private static TowTruckEntity truckAt(GameTestHelper helper, BlockPos floor, float yaw, String without) {
 		TowTruckEntity truck = new TowTruckEntity(ModEntities.TOW_TRUCK.get(), helper.getLevel());

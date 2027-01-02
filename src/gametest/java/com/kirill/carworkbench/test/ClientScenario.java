@@ -49,6 +49,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -561,7 +562,7 @@ public final class ClientScenario {
 		truckShot("truck-back.png", center, -7, 2.6, -5);
 		truckShot("truck-top.png", center, -2, 6, -4);
 
-		Vec3 parked = driveTruck(center);
+		Vec3 parked = towCar(driveTruck(center, "truck"));
 
 		// Удары в творческом режиме по заднему концу: стрела, капот, двигатель, кузов, руль, сиденья, колёса, ходовая часть, дно.
 		command("gamemode creative");
@@ -603,8 +604,60 @@ public final class ClientScenario {
 		onClient(() -> MC.options.hideGui = false);
 	}
 
+	/** Опускает крюк кнопкой, цепляет машину сзади, приподнимает, везёт и отцепляет. */
+	private static Vec3 towCar(Vec3 center) throws Exception {
+		command(String.format(Locale.ROOT, "summon carworkbench:car %.3f %.3f %.3f {Rotation:[-90f,0f],Body:1b,Axles:1b,Wheels:15b,Seats:15b,Engine:1b,SteeringWheel:1b,Hood:1b,Trunk:1b,Windshield:1b,RearWindow:1b,SideWindows:15b}", center.x - 7.2, center.y, center.z));
+		waitFor(() -> towedCar() != null, 15);
+		standAndLook(center, TowTruckEntity.BUTTON_DOWN_Z, 1.39);
+		onClient(() -> MC.options.hideGui = false);
+		screenshot("tow-buttons.png");
+		onClient(() -> MC.options.hideGui = true);
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().getHook(1) == 1, 10);
+		truckShot("tow-hook-down.png", center.add(-5, 0, 0), 0, 1.2, -5);
+		standAndLook(center, -7.2, 0.2);
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().isTowing(towedCar()), 10);
+		check(onClient(() -> MC.player.getVehicle() == null), "hooking must not seat the player");
+		standAndLook(center, TowTruckEntity.BUTTON_UP_Z, 1.39);
+		press(MC.options.keyUse);
+		waitFor(() -> clientTruck().getHook(1) < 0.811 && towedCar().getTowLift(1) > 0.54, 10);
+		truckShot("tow-lifted.png", center.add(-5, 0, 0), 0, 1.2, -5);
+		truckShot("tow-lifted-back.png", center.add(-5, 0, 0), -6, 2.5, -4);
+		Vec3 before = onClient(() -> towedCar().position());
+		Vec3 parked = driveTruck(center, "tow");
+		Vec3 after = onClient(() -> towedCar().position());
+		check(after.x - before.x > 5 && Math.abs(after.z - center.z) < 0.05 && Math.abs(parked.x - after.x - 6.67) < 0.1, "car must follow the truck, got " + after.subtract(before));
+		check(onServer(s -> player(s).serverLevel().getEntity(towedCar().getId()).position()).distanceTo(after) < 0.05, "client and server must agree about the towed car");
+		truckShot("tow-side.png", parked.add(-3, 0, 0), 0, 1.5, -9);
+		standAndLook(parked, -6.67, 0.25);
+		press(MC.options.keyUse);
+		waitFor(() -> !clientTruck().isTowing(towedCar()) && towedCar().getTowLift(1) == 0, 10);
+		command("kill @e[type=carworkbench:car]");
+		waitFor(() -> towedCar() == null, 10);
+		return parked;
+	}
+
+	/** Встаёт слева от машины, стоящей передом на восток, и смотрит на её борт. */
+	private static void standAndLook(Vec3 center, double along, double height) throws Exception {
+		Vec3 stand = center.add(along, 0, -3);
+		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
+		waitFor(() -> MC.player.position().distanceTo(stand) < 0.1, 15);
+		look(center.add(along, height, -0.9));
+		sleepTicks(5);
+	}
+
+	private static CarEntity towedCar() {
+		for (Entity entity : MC.level.entitiesForRendering()) {
+			if (entity instanceof CarEntity car && clientTruck() != null && car.distanceTo(clientTruck()) < 20) {
+				return car;
+			}
+		}
+		return null;
+	}
+
 	/** Заправляет, садится за руль кликом по двери, едет вперёд и выходит. Возвращает новое место машины. */
-	private static Vec3 driveTruck(Vec3 center) throws Exception {
+	private static Vec3 driveTruck(Vec3 center, String shots) throws Exception {
 		Vec3 stand = center.add(1.3, 0, -3);
 		command("item replace entity @s weapon.mainhand with carworkbench:fuel_bucket");
 		command(String.format(Locale.ROOT, "tp @s %.2f %.2f %.2f", stand.x, stand.y, stand.z));
@@ -620,13 +673,13 @@ public final class ClientScenario {
 		sleepTicks(20);
 		// Машина стоит передом на восток.
 		look(center.add(20, 1.2, -0.6));
-		screenshot("truck-inside.png");
+		screenshot(shots + "-inside.png");
 		onClient(() -> {
 			MC.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
 			return null;
 		});
 		look(center.add(10, 3.6, -3.5));
-		screenshot("truck-driver.png");
+		screenshot(shots + "-driver.png");
 		look(center.add(20, 1.2, -0.6));
 		onClient(() -> {
 			MC.options.setCameraType(CameraType.THIRD_PERSON_BACK);
@@ -637,7 +690,7 @@ public final class ClientScenario {
 			waitFor(() -> clientTruck().position().x > center.x + 6, 15);
 			double speed = onClient(() -> (double) clientTruck().getSpeed());
 			check(speed > 0.3 && speed < 0.401, "truck must drive at half speed, got " + speed);
-			screenshot("truck-driving.png");
+			screenshot(shots + "-driving.png");
 		} finally {
 			hold(MC.options.keyUp, false);
 		}

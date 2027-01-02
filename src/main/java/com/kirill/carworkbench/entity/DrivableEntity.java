@@ -59,7 +59,7 @@ public abstract class DrivableEntity extends Entity {
 	record Shape(double width, double length, double wheelbase, float wheelRadius, double maxSpeed, double maxReverse, double half, double... centers) {
 	}
 
-	private final CarMotion motion = new CarMotion(this);
+	final CarMotion motion = new CarMotion(this);
 	/** На сколько градусов машина повернулась за этот тик: вместе с ней поворачиваются сидящие. */
 	private float turned;
 	/** Игрок получает положение машины раз в тик и проходит к нему за несколько тиков, чтобы движение было плавным. */
@@ -254,7 +254,7 @@ public abstract class DrivableEntity extends Entity {
 		return seated ? InteractionResult.CONSUME : InteractionResult.PASS;
 	}
 
-	private static boolean isPart(ItemStack stack) {
+	protected static boolean isPart(ItemStack stack) {
 		return !stack.isEmpty() && ForgeRegistries.ITEMS.getKey(stack.getItem()).getNamespace().equals(CarWorkbenchMod.MOD_ID);
 	}
 
@@ -437,10 +437,15 @@ public abstract class DrivableEntity extends Entity {
 		if (level().isClientSide) {
 			follow();
 		} else {
-			turned = motion.tick();
+			turned = drive();
 			entityData.set(SPEED, (float) motion.speed());
 			entityData.set(STEER, motion.steer());
 		}
+	}
+
+	/** Один тик езды. Возвращает, на сколько градусов машина повернулась. */
+	float drive() {
+		return motion.tick();
 	}
 
 	/** Игрок не считает движение сам, а плавно идёт за сервером. */

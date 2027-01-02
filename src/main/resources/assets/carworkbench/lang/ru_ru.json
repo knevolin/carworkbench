@@ -38,6 +38,10 @@
   "message.carworkbench.tank_full": "Ведро не поместится: в баке уже %s%%",
   "message.carworkbench.no_engine_for_fuel": "Сначала поставьте двигатель",
   "message.carworkbench.truck_cannot_drive": "Эвакуатор не поедет: нужны двигатель, руль и восемь колёс",
+  "message.carworkbench.hook_down": "Крюк опущен: кликните правой кнопкой по дну машины",
+  "message.carworkbench.hooked": "Машина зацеплена. Кнопка «вверх» приподнимет её",
+  "message.carworkbench.unhooked": "Машина отцеплена",
+  "message.carworkbench.tow_lost": "Цепь отцепилась: машина застряла",
   "message.carworkbench.cannot_drive": "Машина не поедет: нужны двигатель, руль и четыре колеса",
   "message.carworkbench.no_room_for_body": "Не хватает места для кузова над дном"
 }

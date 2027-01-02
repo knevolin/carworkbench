@@ -33,6 +33,14 @@ final class TowTruckModel {
 	static final float SEAT_BASE = 0.655F;
 	static final CarModel[] SEAT_BASES = {seatBase(0), seatBase(1)};
 	static final CarModel BOOM = boom();
+	/** Конец стрелы выдвигается вдоль неё на столько: вниз-вверх и назад. */
+	static final float TIP_SLIDE_Y = 0.083F, TIP_SLIDE_Z = -0.95F;
+	static final CarModel BOOM_TIP = boomTip();
+	/** Верх цепи при задвинутой стреле и длина цепи у поднятого и опущенного крюка. */
+	static final float CHAIN_Y = 3.08F, CHAIN_Z = -3.72F, CHAIN_SHORT = 0.86F, CHAIN_LONG = 2.75F, LINK = 0.11F;
+	/** Звенья повёрнуты через одно. Звено и крюк нарисованы от своей верхней точки. */
+	static final CarModel[] CHAIN_LINKS = {chainLink(true), chainLink(false)};
+	static final CarModel HOOK = hook();
 
 	private TowTruckModel() {
 	}
@@ -137,6 +145,8 @@ final class TowTruckModel {
 		m.box(ORANGE, -1.22F, 1.22F, 0.62F, 1.40F, -3.94F, -3.88F);
 		m.sides(TAILLIGHT, 0.86F, 1.14F, 0.86F, 1.16F, -3.97F, -3.94F);
 		m.box(STEEL, -1.22F, 1.22F, 0.34F, 0.60F, -3.96F, -3.84F);
+		button(m, TowTruckEntity.BUTTON_UP_Z, true);
+		button(m, TowTruckEntity.BUTTON_DOWN_Z, false);
 		// Ящики с инструментом перед задними колёсами.
 		m.sides(BLACK, 1.46F, 1.47F, 0.40F, 0.92F, 0.0F, 0.02F);
 		m.sides(CHROME, 1.46F, 1.485F, 0.64F, 0.70F, 0.08F, 0.24F);
@@ -255,7 +265,7 @@ final class TowTruckModel {
 		return m;
 	}
 
-	/** Кран той же формы, что в рецепте: основание, колено, стрела назад, поршни и цепь с крюком на конце. */
+	/** Кран той же формы, что в рецепте: основание, колено, стрела назад и поршни. Выдвижной конец, цепь и крюк отдельно: они движутся. */
 	private static CarModel boom() {
 		CarModel m = new CarModel();
 		tube(m, STEEL, new Vector3f(0, 1.47F, -0.5F), new Vector3f(0, 1.62F, -0.5F), 0.4F);
@@ -264,8 +274,6 @@ final class TowTruckModel {
 		beam(m, BLUE, 0.17F, 0.13F, 1.9F, -0.45F, 2.95F, -1.15F);
 		m.cylinder(GRAY, -0.22F, 0.22F, 2.95F, -1.15F, 0.17F);
 		beam(m, BLUE, 0.15F, 0.12F, 2.95F, -1.15F, 3.12F, -3.0F);
-		beam(m, WHITE, 0.10F, 0.08F, 3.11F, -2.9F, 3.18F, -3.7F);
-		m.cylinder(BLACK, -0.12F, 0.12F, 3.18F, -3.72F, 0.12F);
 		// Поршни: цилиндр и светлый шток.
 		for (int side : new int[] {-1, 1}) {
 			float x = side * 0.11F;
@@ -274,18 +282,44 @@ final class TowTruckModel {
 		}
 		tube(m, BEACON, new Vector3f(0, 2.45F, -0.98F), new Vector3f(0, 2.72F, -1.5F), 0.075F);
 		tube(m, CHROME, new Vector3f(0, 2.72F, -1.5F), new Vector3f(0, 2.98F, -2.0F), 0.04F);
-		// Звенья цепи повёрнуты через одно.
-		for (int link = 0; link < 8; link++) {
-			float y = 3.08F - link * 0.11F;
-			boolean wide = link % 2 == 0;
-			m.box(STEEL_DARK, wide ? -0.035F : -0.012F, wide ? 0.035F : 0.012F, y - 0.11F, y, -3.72F - (wide ? 0.012F : 0.035F), -3.72F + (wide ? 0.012F : 0.035F));
-		}
-		// Крюк.
-		m.box(ORANGE, -0.07F, 0.07F, 2.08F, 2.22F, -3.79F, -3.65F);
-		m.box(GRAY, -0.03F, 0.03F, 1.92F, 2.08F, -3.75F, -3.69F);
-		m.box(GRAY, -0.03F, 0.03F, 1.86F, 1.92F, -3.75F, -3.55F);
-		m.box(GRAY, -0.03F, 0.03F, 1.92F, 2.0F, -3.61F, -3.55F);
 		return m;
+	}
+
+	private static CarModel boomTip() {
+		CarModel m = new CarModel();
+		beam(m, WHITE, 0.10F, 0.08F, 3.028F, -2.0F, 3.18F, -3.7F);
+		m.cylinder(BLACK, -0.12F, 0.12F, 3.18F, CHAIN_Z, 0.12F);
+		return m;
+	}
+
+	private static CarModel chainLink(boolean wide) {
+		CarModel m = new CarModel();
+		float x = wide ? 0.035F : 0.012F;
+		float z = wide ? 0.012F : 0.035F;
+		m.box(STEEL_DARK, -x, x, -LINK, 0, -z, z);
+		return m;
+	}
+
+	private static CarModel hook() {
+		CarModel m = new CarModel();
+		m.box(ORANGE, -0.07F, 0.07F, -0.14F, 0, -0.07F, 0.07F);
+		m.box(GRAY, -0.03F, 0.03F, -0.30F, -0.14F, -0.03F, 0.03F);
+		m.box(GRAY, -0.03F, 0.03F, -0.36F, -0.30F, -0.17F, 0.03F);
+		m.box(GRAY, -0.03F, 0.03F, -0.30F, -0.22F, -0.17F, -0.11F);
+		return m;
+	}
+
+	/** Кнопка со стрелкой на обоих бортах. */
+	private static void button(CarModel m, float z, boolean up) {
+		float y = TowTruckEntity.BUTTONS_Y;
+		m.sides(STEEL_DARK, 1.46F, 1.48F, y - 0.16F, y + 0.16F, z - 0.16F, z + 0.16F);
+		m.sides(up ? BLUE : TAILLIGHT, 1.48F, 1.495F, y - 0.13F, y + 0.13F, z - 0.13F, z + 0.13F);
+		float tip = up ? y + 0.09F : y - 0.09F;
+		float base = up ? y - 0.07F : y + 0.07F;
+		for (int side : new int[] {-1, 1}) {
+			float x = side * 1.498F;
+			m.quad(WHITE, new Vector3f(0, y, z), new Vector3f(x, base, z - 0.09F), new Vector3f(x, base, z + 0.09F), new Vector3f(x, tip, z), new Vector3f(x, tip, z));
+		}
 	}
 
 	/** Наклонный брус посередине машины: половина ширины, половина толщины, высота и место по длине начала и конца. */

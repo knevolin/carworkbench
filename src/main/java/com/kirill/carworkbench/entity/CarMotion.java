@@ -67,7 +67,15 @@ final class CarMotion {
 		steer = (float) approach(steer, ready ? wheel : 0, 0.2);
 
 		float turn = turn();
-		move();
+		Vec3 ahead = forward().scale(speed);
+		Vec3 moved = move(ahead);
+		if (moved.subtract(ahead).horizontalDistanceSqr() > 1.0E-10) {
+			// Вдоль стены машина скользит, в стену – останавливается.
+			speed = along(moved);
+			if (Math.abs(speed) < 0.01) {
+				speed = 0;
+			}
+		}
 		// Топливо тратит только газ: накатом, на тормозе и у стены расхода нет.
 		if (ready && gas * speed > 0 && Math.abs(gas) > 0.01F) {
 			car.burnFuel(Math.abs(speed));
@@ -85,7 +93,11 @@ final class CarMotion {
 	/** На месте машина не поворачивает, задним ходом поворачивает в обратную сторону. */
 	private float turn() {
 		double angle = Mth.lerp(Math.min(1, Math.abs(speed) / FULL_SPEED), SLOW_ANGLE, FAST_ANGLE);
-		float turn = (float) Math.toDegrees(-steer * speed * Math.tan(Math.toRadians(angle)) / car.shape().wheelbase());
+		return rotate((float) Math.toDegrees(-steer * speed * Math.tan(Math.toRadians(angle)) / car.shape().wheelbase()));
+	}
+
+	/** Поворачивает машину на столько градусов, если ей хватает места. Возвращает, на сколько повернулась. */
+	private float rotate(float turn) {
 		if (turn == 0) {
 			return 0;
 		}
@@ -116,9 +128,41 @@ final class CarMotion {
 		return true;
 	}
 
-	private void move() {
-		Vec3 forward = new Vec3(0, 0, 1).yRot(-car.getYRot() * Mth.DEG_TO_RAD);
-		Vec3 ahead = forward.scale(speed);
+	/**
+	 * Машину тянут за конец: он идёт за крюком, а дальняя ось катится следом, как у прицепа.
+	 * end – за какой конец зацепили: 1 за перед, -1 за зад. limit – наибольший путь за тик. towYaw – куда смотрит эвакуатор.
+	 */
+	float pull(Vec3 hook, int end, double reach, double axle, double limit, float towYaw) {
+		steer = 0;
+		Vec3 far = car.position().subtract(forward().scale(end * axle));
+		float turn = 0;
+		if (hook.subtract(far).horizontalDistance() > 0.5) {
+			float yaw = (float) Math.toDegrees(Math.atan2(far.x - hook.x, hook.z - far.z));
+			// Сложиться с эвакуатором пополам машина не может.
+			float fold = Mth.wrapDegrees(yaw - towYaw);
+			yaw = towYaw + Mth.clamp(fold, -75, 75) + (end < 0 ? 180 : 0);
+			turn = rotate(Mth.clamp(Mth.wrapDegrees(yaw - car.getYRot()), -8, 8));
+		}
+		Vec3 gap = hook.subtract(car.position().add(forward().scale(end * reach))).multiply(1, 0, 1);
+		if (gap.length() > limit) {
+			gap = gap.normalize().scale(limit);
+		}
+		speed = along(move(gap));
+		return turn;
+	}
+
+	private Vec3 forward() {
+		return new Vec3(0, 0, 1).yRot(-car.getYRot() * Mth.DEG_TO_RAD);
+	}
+
+	/** Какая часть этого пути пройдена вперёд. */
+	private double along(Vec3 path) {
+		Vec3 forward = forward();
+		return path.x * forward.x + path.z * forward.z;
+	}
+
+	/** Проходит путь по земле, сколько получится, заезжает на блоки и падает. Возвращает пройденное. */
+	private Vec3 move(Vec3 ahead) {
 		double fall = car.getDeltaMovement().y - 0.04;
 		Vec3 wanted = new Vec3(ahead.x, fall, ahead.z);
 		Vec3 moved = collide(Vec3.ZERO, wanted);
@@ -134,17 +178,11 @@ final class CarMotion {
 				ground = down.y > -up.y - 0.04;
 			}
 		}
-		if (moved.subtract(wanted).horizontalDistanceSqr() > 1.0E-10) {
-			// Вдоль стены машина скользит, в стену – останавливается.
-			speed = moved.x * forward.x + moved.z * forward.z;
-			if (Math.abs(speed) < 0.01) {
-				speed = 0;
-			}
-		}
 		car.setPos(car.position().add(moved));
 		car.setOnGround(ground);
 		car.landed(moved.y, ground);
 		car.setDeltaMovement(0, ground ? 0 : fall * 0.98, 0);
+		return moved;
 	}
 
 	/** Какую часть пути могут пройти все квадраты сразу. */

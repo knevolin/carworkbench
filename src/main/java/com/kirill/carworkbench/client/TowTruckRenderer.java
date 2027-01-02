@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import org.joml.Vector3f;
 
 /** Рисует дно эвакуатора и установленные на него детали. */
@@ -55,6 +56,7 @@ public class TowTruckRenderer extends EntityRenderer<TowTruckEntity> {
 		}
 		if (truck.hasBoom()) {
 			TowTruckModel.BOOM.render(poseStack.last(), buffer, light);
+			hook(truck.getHook(partialTick), poseStack, buffer, light);
 		}
 		for (int seat = 0; seat < TowTruckEntity.SEATS_COUNT; seat++) {
 			if (truck.hasSeat(seat)) {
@@ -97,6 +99,24 @@ public class TowTruckRenderer extends EntityRenderer<TowTruckEntity> {
 			CarModel.STEERING_WHEEL.render(poseStack.last(), buffer, light);
 			poseStack.popPose();
 		}
+	}
+
+	/** Сначала выдвигается конец стрелы, потом опускается цепь с крюком. */
+	private static void hook(float hook, PoseStack poseStack, VertexConsumer buffer, int light) {
+		float slide = Math.min(1, hook / TowTruckEntity.HOOK_SLIDE);
+		float down = Math.max(0, (hook - TowTruckEntity.HOOK_SLIDE) / (1 - TowTruckEntity.HOOK_SLIDE));
+		float length = Mth.lerp(down, TowTruckModel.CHAIN_SHORT, TowTruckModel.CHAIN_LONG);
+		poseStack.pushPose();
+		poseStack.translate(0, slide * TowTruckModel.TIP_SLIDE_Y, slide * TowTruckModel.TIP_SLIDE_Z);
+		TowTruckModel.BOOM_TIP.render(poseStack.last(), buffer, light);
+		poseStack.translate(0, TowTruckModel.CHAIN_Y - length, TowTruckModel.CHAIN_Z);
+		TowTruckModel.HOOK.render(poseStack.last(), buffer, light);
+		// Звенья считаются от крюка: цепь разматывается сверху. Верхнее звено прячется в блоке на конце стрелы.
+		for (int link = 0; link * TowTruckModel.LINK < length; link++) {
+			poseStack.translate(0, TowTruckModel.LINK, 0);
+			TowTruckModel.CHAIN_LINKS[link % 2].render(poseStack.last(), buffer, light);
+		}
+		poseStack.popPose();
 	}
 
 	/** Колесо катится вокруг ступицы, переднее ещё и поворачивается вслед за рулём. */

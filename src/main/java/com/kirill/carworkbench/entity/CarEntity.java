@@ -13,6 +13,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -70,6 +71,16 @@ public class CarEntity extends DrivableEntity {
 	public final Swing trunkSwing = new Swing();
 	public final Swing liftSwing = new Swing();
 
+	/** Насколько поднят зацепленный конец, в блоках: больше нуля – перед, меньше – зад. */
+	private static final EntityDataAccessor<Float> TOW_LIFT = SynchedEntityData.defineId(CarEntity.class, EntityDataSerializers.FLOAT);
+	/** От середины машины до места, за которое цепляют, и до оси, на которой она катится. */
+	static final double HITCH = 2, TOW_AXLE = HUB_Z;
+	/** Клик не выше этого – по дну: туда цепляется крюк. */
+	private static final double HITCH_HEIGHT = 0.4;
+	/** Эвакуатор, который её тянет. Знает только сервер. */
+	private TowTruckEntity tower;
+	private float towTurn;
+	private float towLift, previousTowLift;
 	private float damage;
 	public CarEntity(EntityType<? extends CarEntity> type, Level level) {
 		super(type, level);
@@ -78,6 +89,7 @@ public class CarEntity extends DrivableEntity {
 	@Override
 	protected void defineSynchedData() {
 		super.defineSynchedData();
+		entityData.define(TOW_LIFT, 0F);
 		entityData.define(HAS_BODY, false);
 		entityData.define(HAS_HOOD, false);
 		entityData.define(HAS_TRUNK, false);
@@ -225,7 +237,11 @@ public class CarEntity extends DrivableEntity {
 	/** Задние сидят чуть дальше от спинки, чтобы голова не задевала заднее стекло. */
 	@Override
 	Vec3 riderEyes(int seat) {
-		return new Vec3(seatX(seat), RIDER_EYES + (isRaised() ? WHEELS_LIFT : 0), seatZ(seat) - (seat < 2 ? 0.1 : 0.03));
+		double z = seatZ(seat) - (seat < 2 ? 0.1 : 0.03);
+		// На буксире салон наклонён вместе с машиной.
+		float lift = entityData.get(TOW_LIFT);
+		double tilt = Math.abs(lift) * (z * Math.signum(lift) + TOW_AXLE) / (HITCH + TOW_AXLE);
+		return new Vec3(seatX(seat), RIDER_EYES + (isRaised() ? WHEELS_LIFT : 0) + tilt, z);
 	}
 
 	@Override
@@ -282,6 +298,10 @@ public class CarEntity extends DrivableEntity {
 			// В руке деталь, которой ещё нет: её поставит interact.
 			return InteractionResult.PASS;
 		}
+		InteractionResult hook = useHook(player, hand, hit);
+		if (hook != null) {
+			return hook;
+		}
 		EntityDataAccessor<Boolean> lid = lidAt(player.getEyePosition(), position().add(hit));
 		if (lid == null) {
 			return sit(player, hand, hit);
@@ -292,6 +312,86 @@ public class CarEntity extends DrivableEntity {
 			playSound(open ? SoundEvents.IRON_TRAPDOOR_OPEN : SoundEvents.IRON_TRAPDOOR_CLOSE, 1, 1);
 		}
 		return InteractionResult.sidedSuccess(level().isClientSide);
+	}
+
+	/** Клик по дну, когда рядом опущен крюк эвакуатора, цепляет машину, а следующий отцепляет. Если крюка рядом нет – null. */
+	private InteractionResult useHook(Player player, InteractionHand hand, Vec3 hit) {
+		if (hand != InteractionHand.MAIN_HAND || player.isSecondaryUseActive() || isPart(player.getMainHandItem()) || !isBottom(player.getEyePosition(), position().add(hit))) {
+			return null;
+		}
+		for (TowTruckEntity truck : level().getEntitiesOfClass(TowTruckEntity.class, getBoundingBox().inflate(10))) {
+			boolean towing = truck.isTowing(this);
+			if (!towing && !truck.canHook(this)) {
+				continue;
+			}
+			if (!level().isClientSide) {
+				if (towing) {
+					truck.release();
+				} else {
+					truck.hook(this);
+				}
+				playSound(towing ? SoundEvents.CHAIN_BREAK : SoundEvents.CHAIN_PLACE, 1, 1);
+				player.displayClientMessage(Component.translatable(towing ? "message.carworkbench.unhooked" : "message.carworkbench.hooked"), true);
+			}
+			return InteractionResult.sidedSuccess(level().isClientSide);
+		}
+		return null;
+	}
+
+	/** Рамка повёрнутой машины шире её самой, поэтому продолжаем взгляд до настоящего борта и смотрим, на какой он высоте. */
+	private boolean isBottom(Vec3 eye, Vec3 hit) {
+		float yaw = getYRot() * Mth.DEG_TO_RAD;
+		Vec3 from = eye.subtract(position()).yRot(yaw);
+		Vec3 to = from.add(hit.subtract(eye).normalize().scale(12).yRot(yaw));
+		double top = HITCH_HEIGHT + (isRaised() ? WHEELS_LIFT : 0);
+		return new AABB(-WIDTH / 2, 0, -LENGTH / 2, WIDTH / 2, height(), LENGTH / 2).clip(from, to).filter(point -> point.y <= top).isPresent();
+	}
+
+	TowTruckEntity tower() {
+		return tower;
+	}
+
+	void setTower(TowTruckEntity truck) {
+		tower = truck;
+		if (truck == null) {
+			entityData.set(TOW_LIFT, 0F);
+		}
+	}
+
+	/** Эвакуатор вызывает это после своего движения, поэтому машина не отстаёт от него. */
+	void pulled(Vec3 hook, int end, double limit, float lift) {
+		towTurn += motion.pull(hook, end, HITCH, TOW_AXLE, limit, tower.getYRot());
+		entityData.set(TOW_LIFT, lift * end);
+	}
+
+	/** На буксире машина сама не едет, даже если в ней сидит водитель. */
+	@Override
+	float drive() {
+		if (tower != null && (tower.isRemoved() || !tower.isTowing(this))) {
+			setTower(null);
+		}
+		if (tower == null) {
+			return super.drive();
+		}
+		float turn = towTurn;
+		towTurn = 0;
+		return turn;
+	}
+
+	/** Высота поднятого конца, только для отрисовки. Знак – какой конец поднят. */
+	public float getTowLift(float partialTick) {
+		return Mth.lerp(partialTick, previousTowLift, towLift);
+	}
+
+	/** Наклон на буксире в градусах. */
+	public static float towAngle(float lift) {
+		return (float) Math.toDegrees(Math.asin(lift / (HITCH + TOW_AXLE)));
+	}
+
+	/** Сквозь свой эвакуатор машина проходит: при повороте и развороте углы сближаются. */
+	@Override
+	public boolean canCollideWith(Entity entity) {
+		return !(tower != null && (entity == tower || entity instanceof TowTruckPart part && part.getParent() == tower)) && super.canCollideWith(entity);
 	}
 
 	/** Ставит колесо на свободную ступицу, ближайшую к точке клика. */
@@ -456,6 +556,9 @@ public class CarEntity extends DrivableEntity {
 			hoodSwing.tick(isHoodOpen(), tickCount <= 1);
 			trunkSwing.tick(isTrunkOpen(), tickCount <= 1);
 			liftSwing.tick(isRaised(), tickCount <= 1);
+			previousTowLift = towLift;
+			float target = entityData.get(TOW_LIFT);
+			towLift = tickCount <= 1 ? target : Mth.clamp(target, towLift - 0.05F, towLift + 0.05F);
 		}
 	}
 

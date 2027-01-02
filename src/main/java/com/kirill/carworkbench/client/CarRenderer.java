@@ -28,6 +28,14 @@ public class CarRenderer extends EntityRenderer<CarEntity> {
 		poseStack.pushPose();
 		poseStack.mulPose(Axis.YP.rotationDegrees(-yaw));
 		poseStack.translate(0, -CarModel.GROUND + CarEntity.WHEELS_LIFT * car.liftSwing.get(partialTick), 0);
+		float tow = car.getTowLift(partialTick);
+		if (tow != 0) {
+			// На буксире один конец поднят: машина наклоняется вокруг дальней оси.
+			float axle = Math.signum(tow) * CarEntity.wheelZ(2);
+			poseStack.translate(0, CarModel.GROUND, axle);
+			poseStack.mulPose(Axis.XP.rotationDegrees(-CarEntity.towAngle(tow)));
+			poseStack.translate(0, -CarModel.GROUND, -axle);
+		}
 		VertexConsumer buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
 		CarModel.BOTTOM.render(poseStack.last(), buffer, light);
 		if (car.hasAxles()) {
